@@ -21,7 +21,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="JSDH Havířov">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-</head>
+
 
 
 <style>
@@ -558,8 +558,84 @@ if ("serviceWorker" in navigator) {
   });
 }
 </script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import {
+  getAuth,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  getDoc
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
+// Připojení k Firebase projektu JSDH Havířov
+const firebaseConfig = {
+  apiKey: "AIzaSyBttx_hZ_ggiILqzd7m9VkUbXkQsovPlNk",
+  authDomain: "jsdh-havirov-44d10.firebaseapp.com",
+  projectId: "jsdh-havirov-44d10",
+  storageBucket: "jsdh-havirov-44d10.firebasestorage.app",
+  messagingSenderId: "13527957591",
+  appId: "1:13527957591:web:584149fbc397f642c2e312"
+};
+
+// Inicializace Firebase
+const firebaseApp = initializeApp(firebaseConfig);
+
+// Přihlášení uživatelů
+const auth = getAuth(firebaseApp);
+
+// Databáze uživatelů a jejich oprávnění
+const db = getFirestore(firebaseApp);
+
+// Aktuálně přihlášený uživatel
+let currentUser = null;
+let currentUserRole = null;
+
+// Kontrola přihlášení a oprávnění
+onAuthStateChanged(auth, async (user) => {
+  currentUser = user;
+  currentUserRole = null;
+
+  if (!user) {
+    console.log("Uživatel není přihlášen.");
+    return;
+  }
+
+  try {
+    const userRef = doc(db, "users", user.uid);
+    const userSnapshot = await getDoc(userRef);
+
+    if (!userSnapshot.exists()) {
+      console.error("Uživatel nemá vytvořený profil v databázi.");
+      await auth.signOut();
+      return;
+    }
+
+    const userData = userSnapshot.data();
+    currentUserRole = userData.role || null;
+
+    console.log("Uživatel je přihlášen.");
+    console.log("Role uživatele:", currentUserRole);
+
+  } catch (error) {
+    console.error("Chyba při načítání uživatele:", error);
+  }
+});
+
+// Zpřístupnění funkcí pro další části aplikace
+window.jsdhAuth = {
+  auth,
+  db,
+  getCurrentUser: () => currentUser,
+  getCurrentUserRole: () => currentUserRole
+};
+
+console.log("Firebase JSDH Havířov je inicializován.");
+</script>
 </body>
 </html>
+
 
 
