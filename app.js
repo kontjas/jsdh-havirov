@@ -461,7 +461,7 @@ function renderMembers(query = "") {
             <div class="member-name">${escapeHtml(m.jmeno || m.email || "Bez jména")}${me ? " (vy)" : ""}</div>
             <div class="member-email">${escapeHtml(m.email || "e-mail nedoplněn · " + m.uid)}</div>
           </div>
-          <span class="role-badge ${role}">${ROLE_NAZVY[role]}</span>
+          <span class="role-badge role-${role}">${ROLE_NAZVY[role]}</span>
         </div>
         ${me ? "" : `
         <div class="member-actions">
