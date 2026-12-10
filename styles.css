@@ -190,6 +190,28 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ---------- SPRÁVA ČLENŮ ---------- */
+.tile-admin { outline: 2px dashed var(--red-2); outline-offset: -6px; }
+.admin-form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }
+.admin-form h3 { margin: 0; }
+.admin-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14px; }
+.admin-form input, .admin-form select, .member select {
+  padding: 11px; font-size: 16px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text);
+}
+.list-title { margin: 8px 2px 10px; }
+.member { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px; }
+.member-head { display: flex; align-items: center; gap: 10px; }
+.member-head > div { flex: 1; min-width: 0; }
+.member-name { font-weight: 700; }
+.member-email { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.role-badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: var(--line); }
+.role-badge.admin { background: var(--red-2); color: #fff; }
+.member-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.member-actions select { padding: 7px; font-size: 14px; }
+.member-actions .btn { padding: 8px 12px; font-size: 13px; }
+.btn-danger { color: #e53935; }
+
 .toast {
   position: fixed; left: 50%; bottom: calc(20px + var(--safe-bottom)); transform: translateX(-50%);
   background: #323232; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 50;

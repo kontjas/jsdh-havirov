@@ -1,0 +1,31 @@
+﻿rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Je přihlášený uživatel správce (role "admin")?
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /users/{userId} {
+      // Člen čte jen svůj profil, správce čte všechny.
+      allow read: if request.auth != null
+                  && (request.auth.uid == userId || isAdmin());
+
+      // Profily zakládá a upravuje jen správce, role musí být platná.
+      allow create, update: if isAdmin()
+                            && request.resource.data.role in ['member', 'admin'];
+
+      // Správce může odebrat přístup komukoli kromě sebe.
+      allow delete: if isAdmin() && request.auth.uid != userId;
+    }
+
+    // Vše ostatní je zakázáno.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

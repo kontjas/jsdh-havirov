@@ -80,6 +80,7 @@
       <a class="tile" href="#kontakty"><span class="tile-ico">📞</span>KOPIS a kontakty</a>
       <a class="tile" href="#portall"><span class="tile-ico">🖥️</span>Port.all</a>
       <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
+      <a class="tile tile-admin" href="#clenove" id="tileAdmin" hidden><span class="tile-ico">👥</span>Správa členů</a>
     </nav>
     <p class="footer-note" id="userInfo"></p>
   </section>
@@ -139,6 +140,35 @@
       <a class="btn btn-small" data-ext="portAll" href="#">Otevřít v prohlížeči ↗</a>
     </div>
     <iframe data-src-key="portAll" title="Port.all" loading="lazy"></iframe>
+  </section>
+
+  <!-- SPRÁVA ČLENŮ (jen admin) -->
+  <section class="view" data-view="clenove">
+    <form class="text-card admin-form" id="memberForm" novalidate>
+      <h3>Přidat člena</h3>
+      <label>E-mail
+        <input type="email" id="mEmail" required autocomplete="off">
+      </label>
+      <label>Jméno a příjmení
+        <input type="text" id="mName" autocomplete="off">
+      </label>
+      <label>Role
+        <select id="mRole">
+          <option value="member">Člen</option>
+          <option value="admin">Správce (admin)</option>
+        </select>
+      </label>
+      <p id="memberError" class="form-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="memberSubmit">➕ Přidat člena</button>
+      <p class="muted small">Účet se založí s náhodným heslem, které nikdo nezná. Člen dostane e-mail s odkazem, kde si nastaví vlastní heslo.</p>
+    </form>
+
+    <h3 class="list-title">Členové <span id="memberCount" class="muted"></span></h3>
+    <div class="search-wrap">
+      <input type="search" class="search" id="memberSearch" placeholder="🔍 Hledat člena…" autocomplete="off">
+    </div>
+    <div class="list" id="memberList"></div>
+    <p class="empty" id="memberEmpty" hidden>Žádní členové.</p>
   </section>
 
   <!-- INSTALACE -->

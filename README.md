@@ -24,21 +24,14 @@ Po každé změně zvyšte `VERZE` v **`service-worker.js`** (např. `2026-12-10
 
 Novou havarijní kartu přidáte tak, že nahrajete PDF do repozitáře, doplníte ji do `HAVARIJNI_KARTY` v `data.js` a do `PDF_FILES` v `service-worker.js`.
 
-## Přihlašování (Firebase)
+## Přihlašování a správa členů (Firebase)
 - Projekt: `jsdh-havirov-44d10`
-- Členy zakládá správce ve Firebase Console → **Authentication → Users → Add user** (e-mail + heslo).
-- Každý člen musí mít ve **Firestore** dokument `users/{UID}` (UID z Authentication), např. `{ "role": "clen", "jmeno": "…" }`. Bez něj ho aplikace nepustí.
-- Doporučená pravidla Firestore (člen čte jen svůj profil):
-  ```
-  rules_version = '2';
-  service cloud.firestore {
-    match /databases/{database}/documents {
-      match /users/{uid} {
-        allow read: if request.auth != null && request.auth.uid == uid;
-      }
-    }
-  }
-  ```
+- **Nového člena přidá správce přímo v aplikaci:** dlaždice **👥 Správa členů** (vidí ji jen role `admin`) → e-mail, jméno, role → *Přidat člena*.
+  Účet se založí s náhodným heslem a člen dostane e-mail s odkazem, kde si nastaví vlastní heslo.
+- Ve Správě členů lze také měnit roli, znovu poslat odkaz na heslo a odebrat přístup.
+- Každý člen má ve **Firestore** dokument `users/{UID}`: `{ email, jmeno, role: "member" | "admin" }`. Bez něj ho aplikace nepustí.
+- Pravidla Firestore jsou v souboru `firestore.rules` (člen čte jen svůj profil, správce spravuje všechny).
+- Zapomenuté heslo: v aplikaci zadat e-mail → *Zapomenuté heslo*.
 - Přihlášení lze vypnout v `data.js`: `vyzadovatPrihlaseni: false`.
 
 > ⚠️ Přihlášení chrání aplikaci, ale **ne samotné soubory v repozitáři**. Repozitář je veřejný, takže PDF i `data.js` může stáhnout kdokoli, kdo zná adresu.

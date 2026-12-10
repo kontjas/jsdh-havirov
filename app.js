@@ -204,7 +204,8 @@ const ROUTES = {
   hk:        { title: "Havarijní karty",  parent: "#dzp" },
   kontakty:  { title: "KOPIS a kontakty", parent: "" },
   portall:   { title: "Port.all",         parent: "" },
-  instalace: { title: "Instalace",        parent: "" }
+  instalace: { title: "Instalace",        parent: "" },
+  clenove:   { title: "Správa členů",     parent: "", admin: true }
 };
 
 function setTitle(t) { $("#title").textContent = t; }
@@ -229,7 +230,9 @@ function route() {
   }
 
   const [name, arg] = location.hash.replace(/^#/, "").split("/");
-  const key = ROUTES[name] ? name : "home";
+  let key = ROUTES[name] ? name : "home";
+  if (ROUTES[key].admin && !isAdmin()) key = "home";
+  $("#tileAdmin").hidden = !isAdmin();
   const r = ROUTES[key];
 
   $("#btnBack").hidden = r.parent === null;
@@ -240,6 +243,7 @@ function route() {
   if (key === "vozidlo") renderVehicle(arg);
   if (key === "hk") { $("#hkSearch").value = ""; renderHK(""); }
   if (key === "instalace") updateInstallView();
+  if (key === "clenove") loadMembers();
 
   showView(key);
   window.scrollTo(0, 0);
@@ -307,7 +311,7 @@ async function initAuth() {
     const app = appMod.initializeApp(firebaseConfig);
     const auth = authMod.getAuth(app);
     const db = fsMod.getFirestore(app);
-    fb = { auth, db, authMod, fsMod };
+    fb = { app, auth, db, appMod, authMod, fsMod };
 
     authMod.onAuthStateChanged(auth, async user => {
       if (!user) {
@@ -397,6 +401,159 @@ async function onLogout() {
   if (fb) await fb.authMod.signOut(fb.auth).catch(() => {});
   location.hash = "#";
   route();
+}
+
+// ---------------------------------------------------------------------
+// Správa členů (jen admin)
+// ---------------------------------------------------------------------
+function isAdmin() {
+  return !!(state.user && state.user.role === "admin" && fb);
+}
+
+const ROLE_NAZVY = { admin: "Správce", member: "Člen" };
+let members = [];
+
+function randomPassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%&*+-=?";
+  const buf = new Uint32Array(32);
+  crypto.getRandomValues(buf);
+  return [...buf].map(n => chars[n % chars.length]).join("");
+}
+
+// Druhá instance Firebase – založení účtu nesmí odhlásit přihlášeného admina
+function secondaryAuth() {
+  const { appMod, authMod } = fb;
+  const existing = appMod.getApps().find(a => a.name === "sprava-clenu");
+  const app = existing || appMod.initializeApp(firebaseConfig, "sprava-clenu");
+  return authMod.getAuth(app);
+}
+
+async function loadMembers() {
+  if (!isAdmin()) return;
+  const { fsMod, db } = fb;
+  $("#memberList").innerHTML = `<div class="center-box"><div class="spinner"></div></div>`;
+  try {
+    const snap = await fsMod.getDocs(fsMod.collection(db, "users"));
+    members = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+    members.sort((a, b) => (a.jmeno || a.email || "").localeCompare(b.jmeno || b.email || "", "cs"));
+    renderMembers($("#memberSearch").value);
+  } catch (err) {
+    console.error(err);
+    $("#memberList").innerHTML = "";
+    $("#memberEmpty").hidden = false;
+    $("#memberEmpty").textContent = "Seznam členů se nepodařilo načíst (chybí oprávnění nebo připojení).";
+  }
+}
+
+function renderMembers(query = "") {
+  const q = fold(query.trim());
+  const list = members.filter(m => !q || fold(`${m.jmeno || ""} ${m.email || ""}`).includes(q));
+  $("#memberCount").textContent = `(${members.length})`;
+  $("#memberEmpty").hidden = list.length > 0;
+  $("#memberEmpty").textContent = "Žádní členové.";
+  $("#memberList").innerHTML = list.map(m => {
+    const me = m.uid === state.user.uid;
+    const role = m.role === "admin" ? "admin" : "member";
+    return `
+      <div class="member" data-uid="${escapeHtml(m.uid)}">
+        <div class="member-head">
+          <div>
+            <div class="member-name">${escapeHtml(m.jmeno || m.email || "Bez jména")}${me ? " (vy)" : ""}</div>
+            <div class="member-email">${escapeHtml(m.email || "e-mail nedoplněn · " + m.uid)}</div>
+          </div>
+          <span class="role-badge ${role}">${ROLE_NAZVY[role]}</span>
+        </div>
+        ${me ? "" : `
+        <div class="member-actions">
+          <select data-act="role" aria-label="Role">
+            <option value="member"${role === "member" ? " selected" : ""}>Člen</option>
+            <option value="admin"${role === "admin" ? " selected" : ""}>Správce</option>
+          </select>
+          ${m.email ? `<button class="btn" data-act="reset" type="button">✉️ Poslat odkaz na heslo</button>` : ""}
+          <button class="btn btn-danger" data-act="remove" type="button">Odebrat přístup</button>
+        </div>`}
+      </div>`;
+  }).join("");
+}
+
+async function onAddMember(e) {
+  e.preventDefault();
+  const email = $("#mEmail").value.trim().toLowerCase();
+  const jmeno = $("#mName").value.trim();
+  const role = $("#mRole").value;
+  const err = $("#memberError");
+  const btn = $("#memberSubmit");
+  err.textContent = "";
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = "Zadejte platný e-mail."; return; }
+  if (members.some(m => (m.email || "").toLowerCase() === email)) { err.textContent = "Tento člen už v seznamu je."; return; }
+
+  btn.disabled = true;
+  btn.textContent = "Zakládám účet…";
+  const { authMod, fsMod, db, auth } = fb;
+  const auth2 = secondaryAuth();
+  try {
+    const cred = await authMod.createUserWithEmailAndPassword(auth2, email, randomPassword());
+    const uid = cred.user.uid;
+    await authMod.signOut(auth2);
+
+    await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+      email, jmeno, role,
+      vytvoreno: fsMod.serverTimestamp(),
+      vytvoril: state.user.email
+    });
+
+    await authMod.sendPasswordResetEmail(auth, email);
+
+    $("#memberForm").reset();
+    toast(`✅ ${jmeno || email} přidán. Poslali jsme mu e-mail pro nastavení hesla.`, 4500);
+    await loadMembers();
+  } catch (ex) {
+    console.error(ex);
+    await authMod.signOut(auth2).catch(() => {});
+    if (ex.code === "auth/email-already-in-use") {
+      err.textContent = "Účet s tímto e-mailem už ve Firebase existuje, ale nemá profil. Doplňte ho ve Firebase Console (Firestore → users).";
+    } else if (ex.code === "auth/operation-not-allowed" || ex.code === "auth/admin-restricted-operation") {
+      err.textContent = "Firebase nepovoluje zakládání účtů z aplikace (Authentication → Settings → User actions → Enable create).";
+    } else if (ex.code === "permission-denied") {
+      err.textContent = "Účet vznikl, ale profil se nepodařilo uložit – chybí oprávnění ve Firestore.";
+    } else {
+      err.textContent = AUTH_ERRORS[ex.code] || "Přidání se nezdařilo: " + (ex.code || ex.message);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "➕ Přidat člena";
+  }
+}
+
+async function onMemberAction(e) {
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  const card = el.closest(".member");
+  const m = members.find(x => x.uid === card.dataset.uid);
+  if (!m) return;
+  const { fsMod, db, authMod, auth } = fb;
+  const act = el.dataset.act;
+
+  try {
+    if (act === "role" && e.type === "change") {
+      await fsMod.updateDoc(fsMod.doc(db, "users", m.uid), { role: el.value });
+      toast(`Role změněna na: ${ROLE_NAZVY[el.value]}`);
+      await loadMembers();
+    } else if (act === "reset" && e.type === "click") {
+      await authMod.sendPasswordResetEmail(auth, m.email);
+      toast(`Odkaz na nastavení hesla odeslán na ${m.email}`);
+    } else if (act === "remove" && e.type === "click") {
+      if (!confirm(`Odebrat přístup do aplikace pro ${m.jmeno || m.email}?`)) return;
+      await fsMod.deleteDoc(fsMod.doc(db, "users", m.uid));
+      toast("Přístup odebrán.");
+      await loadMembers();
+    }
+  } catch (ex) {
+    console.error(ex);
+    toast("Akce se nezdařila: " + (ex.code || ex.message), 4000);
+    if (act === "role") loadMembers();
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -496,6 +653,11 @@ function bindEvents() {
 
   $("#vehicleSearch").addEventListener("input", e => renderSections(e.target.value));
   $("#hkSearch").addEventListener("input", e => renderHK(e.target.value));
+
+  $("#memberForm").addEventListener("submit", onAddMember);
+  $("#memberSearch").addEventListener("input", e => renderMembers(e.target.value));
+  $("#memberList").addEventListener("click", onMemberAction);
+  $("#memberList").addEventListener("change", onMemberAction);
 }
 
 function start() {
