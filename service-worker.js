@@ -2,7 +2,7 @@
 //  JSDH Havířov – service worker (offline režim + aktualizace)
 //  Při každé změně aplikace zvyšte VERZE, uživatelům se nabídne aktualizace.
 // =====================================================================
-const VERZE = "2026-12-10-3";
+const VERZE = "2026-12-10-4";
 const CACHE_NAME = "jsdh-havirov-" + VERZE;
 const RUNTIME_CACHE = "jsdh-havirov-runtime";
 

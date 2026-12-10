@@ -205,6 +205,7 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .member-head > div { flex: 1; min-width: 0; }
 .member-name { font-weight: 700; }
 .member-email { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.member-pending { font-size: 12px; color: #f5a623; margin-top: 3px; font-weight: 600; }
 .role-badge { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: var(--line); }
 .role-badge.role-admin { background: var(--red-2); color: #fff; }
 .member-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }

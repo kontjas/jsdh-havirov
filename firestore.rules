@@ -10,17 +10,41 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    function validRole() {
+      return request.resource.data.role in ['member', 'admin'];
+    }
+
+    // Pozvánka pro daný e-mail (založil ji správce)?
+    function invitedWithRole() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/pozvanky/$(request.auth.token.email.lower()))
+        && request.resource.data.role ==
+           get(/databases/$(database)/documents/pozvanky/$(request.auth.token.email.lower())).data.role;
+    }
+
     match /users/{userId} {
       // Člen čte jen svůj profil, správce čte všechny.
       allow read: if request.auth != null
                   && (request.auth.uid == userId || isAdmin());
 
-      // Profily zakládá a upravuje jen správce, role musí být platná.
-      allow create, update: if isAdmin()
-                            && request.resource.data.role in ['member', 'admin'];
+      // Profil zakládá správce, nebo si ho člen založí sám z pozvánky.
+      allow create: if (isAdmin() && validRole())
+                    || (request.auth != null && request.auth.uid == userId && invitedWithRole());
+
+      // Upravovat profily může jen správce.
+      allow update: if isAdmin() && validRole();
 
       // Správce může odebrat přístup komukoli kromě sebe.
       allow delete: if isAdmin() && request.auth.uid != userId;
+    }
+
+    match /pozvanky/{email} {
+      // Pozvánku čte správce a ten, komu patří.
+      allow read: if isAdmin()
+                  || (request.auth != null && request.auth.token.email != null
+                      && request.auth.token.email.lower() == email);
+      allow write: if isAdmin() && (request.method == 'delete' || validRole());
     }
 
     // Vše ostatní je zakázáno.

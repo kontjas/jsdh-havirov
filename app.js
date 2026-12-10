@@ -321,7 +321,13 @@ async function initAuth() {
         return;
       }
       try {
-        const snap = await fsMod.getDoc(fsMod.doc(db, "users", user.uid));
+        const ref = fsMod.doc(db, "users", user.uid);
+        let snap = await fsMod.getDoc(ref);
+        if (!snap.exists()) {
+          // Nemá profil – zkusíme pozvánku od správce a profil si založíme
+          const created = await acceptInvite(user);
+          if (created) snap = await fsMod.getDoc(ref);
+        }
         if (!snap.exists()) {
           await authMod.signOut(auth);
           showLoginError("Tento účet nemá přístup do aplikace. Kontaktujte správce.");
@@ -352,6 +358,30 @@ async function initAuth() {
     state.authReady = true;
     route();
     if (!c) showLoginError("Přihlášení není dostupné offline. Připojte se k internetu.");
+  }
+}
+
+// Pozvánka = dokument pozvanky/{email}, který založil správce.
+// Při prvním přihlášení si z ní člen vytvoří vlastní profil v users.
+async function acceptInvite(user) {
+  const { fsMod, db } = fb;
+  const email = (user.email || "").toLowerCase();
+  if (!email) return false;
+  try {
+    const inv = await fsMod.getDoc(fsMod.doc(db, "pozvanky", email));
+    if (!inv.exists()) return false;
+    const d = inv.data();
+    await fsMod.setDoc(fsMod.doc(db, "users", user.uid), {
+      email,
+      jmeno: d.jmeno || "",
+      role: d.role,
+      vytvoreno: fsMod.serverTimestamp(),
+      vytvoril: d.vytvoril || "pozvánka"
+    });
+    return true;
+  } catch (err) {
+    console.error("Pozvánku nelze přijmout:", err);
+    return false;
   }
 }
 
@@ -433,8 +463,18 @@ async function loadMembers() {
   const { fsMod, db } = fb;
   $("#memberList").innerHTML = `<div class="center-box"><div class="spinner"></div></div>`;
   try {
-    const snap = await fsMod.getDocs(fsMod.collection(db, "users"));
-    members = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+    const [usersSnap, invSnap] = await Promise.all([
+      fsMod.getDocs(fsMod.collection(db, "users")),
+      fsMod.getDocs(fsMod.collection(db, "pozvanky")).catch(() => ({ docs: [] }))
+    ]);
+    const active = usersSnap.docs.map(d => ({ uid: d.id, ...d.data() }));
+    const activeEmails = new Set(active.map(m => (m.email || "").toLowerCase()));
+    const invites = new Set(invSnap.docs.map(d => d.id));
+    active.forEach(m => { m.hasInvite = invites.has((m.email || "").toLowerCase()); });
+    const pending = invSnap.docs
+      .filter(d => !activeEmails.has(d.id))
+      .map(d => ({ uid: "pozvanka:" + d.id, pending: true, hasInvite: true, ...d.data(), email: d.id }));
+    members = [...active, ...pending];
     members.sort((a, b) => (a.jmeno || a.email || "").localeCompare(b.jmeno || b.email || "", "cs"));
     renderMembers($("#memberSearch").value);
   } catch (err) {
@@ -460,6 +500,7 @@ function renderMembers(query = "") {
           <div>
             <div class="member-name">${escapeHtml(m.jmeno || m.email || "Bez jména")}${me ? " (vy)" : ""}</div>
             <div class="member-email">${escapeHtml(m.email || "e-mail nedoplněn · " + m.uid)}</div>
+            ${m.pending ? `<div class="member-pending">⏳ Čeká na první přihlášení</div>` : ""}
           </div>
           <span class="role-badge role-${role}">${ROLE_NAZVY[role]}</span>
         </div>
@@ -470,7 +511,7 @@ function renderMembers(query = "") {
             <option value="admin"${role === "admin" ? " selected" : ""}>Správce</option>
           </select>
           ${m.email ? `<button class="btn" data-act="reset" type="button">✉️ Poslat odkaz na heslo</button>` : ""}
-          <button class="btn btn-danger" data-act="remove" type="button">Odebrat přístup</button>
+          <button class="btn btn-danger" data-act="remove" type="button">${m.pending ? "Zrušit pozvánku" : "Odebrat přístup"}</button>
         </div>`}
       </div>`;
   }).join("");
@@ -489,40 +530,60 @@ async function onAddMember(e) {
   if (members.some(m => (m.email || "").toLowerCase() === email)) { err.textContent = "Tento člen už v seznamu je."; return; }
 
   btn.disabled = true;
-  btn.textContent = "Zakládám účet…";
+  btn.textContent = "Přidávám člena…";
   const { authMod, fsMod, db, auth } = fb;
   const auth2 = secondaryAuth();
+  let step = "pozvánka";
   try {
-    const cred = await authMod.createUserWithEmailAndPassword(auth2, email, randomPassword());
-    const uid = cred.user.uid;
-    await authMod.signOut(auth2);
-
-    await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+    // 1) Pozvánka – díky ní dostane člen přístup i tehdy, když další krok selže
+    await fsMod.setDoc(fsMod.doc(db, "pozvanky", email), {
       email, jmeno, role,
       vytvoreno: fsMod.serverTimestamp(),
       vytvoril: state.user.email
     });
 
+    // 2) Účet ve Firebase (s náhodným heslem). Pokud už existuje, nevadí.
+    step = "účet";
+    let uid = null;
+    try {
+      const cred = await authMod.createUserWithEmailAndPassword(auth2, email, randomPassword());
+      uid = cred.user.uid;
+    } catch (ex) {
+      if (ex.code !== "auth/email-already-in-use") throw ex;
+    } finally {
+      await authMod.signOut(auth2).catch(() => {});
+    }
+
+    // 3) Profil rovnou (když se nepovede, vytvoří se z pozvánky při 1. přihlášení)
+    if (uid) {
+      step = "profil";
+      await fsMod.setDoc(fsMod.doc(db, "users", uid), {
+        email, jmeno, role,
+        vytvoreno: fsMod.serverTimestamp(),
+        vytvoril: state.user.email
+      }).catch(ex => console.warn("Profil se uloží až při přihlášení:", ex));
+    }
+
+    // 4) E-mail pro nastavení hesla
+    step = "e-mail";
     await authMod.sendPasswordResetEmail(auth, email);
 
     $("#memberForm").reset();
     toast(`✅ ${jmeno || email} přidán. Poslali jsme mu e-mail pro nastavení hesla.`, 4500);
-    await loadMembers();
   } catch (ex) {
     console.error(ex);
-    await authMod.signOut(auth2).catch(() => {});
-    if (ex.code === "auth/email-already-in-use") {
-      err.textContent = "Účet s tímto e-mailem už ve Firebase existuje, ale nemá profil. Doplňte ho ve Firebase Console (Firestore → users).";
-    } else if (ex.code === "auth/operation-not-allowed" || ex.code === "auth/admin-restricted-operation") {
+    if (ex.code === "auth/operation-not-allowed" || ex.code === "auth/admin-restricted-operation") {
       err.textContent = "Firebase nepovoluje zakládání účtů z aplikace (Authentication → Settings → User actions → Enable create).";
-    } else if (ex.code === "permission-denied") {
-      err.textContent = "Účet vznikl, ale profil se nepodařilo uložit – chybí oprávnění ve Firestore.";
+    } else if (step === "e-mail") {
+      err.textContent = "Člen je přidán, ale e-mail se nepodařilo odeslat. Použijte u něj „Poslat odkaz na heslo“.";
+      $("#memberForm").reset();
     } else {
-      err.textContent = AUTH_ERRORS[ex.code] || "Přidání se nezdařilo: " + (ex.code || ex.message);
+      err.textContent = `Přidání se nezdařilo (krok: ${step}): ` + (AUTH_ERRORS[ex.code] || ex.code || ex.message);
     }
   } finally {
     btn.disabled = false;
     btn.textContent = "➕ Přidat člena";
+    await loadMembers();
   }
 }
 
@@ -534,19 +595,23 @@ async function onMemberAction(e) {
   if (!m) return;
   const { fsMod, db, authMod, auth } = fb;
   const act = el.dataset.act;
+  const inviteRef = m.email ? fsMod.doc(db, "pozvanky", m.email.toLowerCase()) : null;
 
   try {
     if (act === "role" && e.type === "change") {
-      await fsMod.updateDoc(fsMod.doc(db, "users", m.uid), { role: el.value });
+      if (!m.pending) await fsMod.updateDoc(fsMod.doc(db, "users", m.uid), { role: el.value });
+      if (m.hasInvite && inviteRef) await fsMod.updateDoc(inviteRef, { role: el.value });
       toast(`Role změněna na: ${ROLE_NAZVY[el.value]}`);
       await loadMembers();
     } else if (act === "reset" && e.type === "click") {
       await authMod.sendPasswordResetEmail(auth, m.email);
       toast(`Odkaz na nastavení hesla odeslán na ${m.email}`);
     } else if (act === "remove" && e.type === "click") {
-      if (!confirm(`Odebrat přístup do aplikace pro ${m.jmeno || m.email}?`)) return;
-      await fsMod.deleteDoc(fsMod.doc(db, "users", m.uid));
-      toast("Přístup odebrán.");
+      const text = m.pending ? `Zrušit pozvánku pro ${m.jmeno || m.email}?` : `Odebrat přístup do aplikace pro ${m.jmeno || m.email}?`;
+      if (!confirm(text)) return;
+      if (inviteRef) await fsMod.deleteDoc(inviteRef).catch(() => {});
+      if (!m.pending) await fsMod.deleteDoc(fsMod.doc(db, "users", m.uid));
+      toast(m.pending ? "Pozvánka zrušena." : "Přístup odebrán.");
       await loadMembers();
     }
   } catch (ex) {
