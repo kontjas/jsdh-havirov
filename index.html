@@ -1,641 +1,176 @@
 <!DOCTYPE html>
 <html lang="cs">
-
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>JSDH Havířov</title>
+<meta name="description" content="Aplikace pro členy JSDH Havířov">
 
-<!-- PWA manifest -->
 <link rel="manifest" href="./manifest.json">
-
-<!-- Barva aplikace -->
-<meta name="theme-color" content="#c62828">
-
-<!-- Ikony -->
-<link rel="icon" type="image/png" href="./icon.png">
+<meta name="theme-color" content="#b71c1c">
+<link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon.png">
-
-<!-- Nastavení pro iPhone -->
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="JSDH Havířov">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
-
-
-<style>
-body { margin:0; font-family:Arial; background:#f2f2f2; }
-.header { text-align:center; padding:15px; font-weight:bold; background:#c62828; color:white; }
-.grid { display:grid; grid-template-columns:1fr 1fr; gap:15px; padding:15px; }
-.card { background:white; padding:20px; border-radius:15px; text-align:center; cursor:pointer; }
-.back { margin:10px; padding:10px; background:#c62828; color:white; text-align:center; border-radius:10px; cursor:pointer; }
-.search { margin:10px; padding:10px; width:calc(100% - 40px); border-radius:10px; border:none; }
-.section { background:white; margin:10px; border-radius:10px; }
-.section-header { padding:15px; font-weight:bold; cursor:pointer; background:#eee; }
-.section-content { display:none; padding:10px; }
-.item { padding:5px 0; }
-
-.quick {
-background:white;
-margin:10px;
-padding:15px;
-border-radius:12px;
-display:grid;
-grid-template-columns:1fr 1fr;
-gap:10px;
-font-size:14px;
-}
-.quick div {
-background:#f7f7f7;
-padding:10px;
-border-radius:8px;
-}
-</style>
+<link rel="stylesheet" href="./styles.css">
 </head>
-
 <body>
 
-<div class="header" id="title">JSDH Havířov</div>
+<!-- HLAVIČKA -->
+<header class="topbar">
+  <button id="btnBack" class="icon-btn" aria-label="Zpět" hidden>&#8592;</button>
+  <img src="./icon-192.png" alt="" class="topbar-logo" id="topLogo">
+  <h1 id="title">JSDH Havířov</h1>
+  <button id="btnLogout" class="icon-btn" aria-label="Odhlásit" title="Odhlásit" hidden>&#x23FB;</button>
+</header>
 
-<!-- HOME -->
-<div id="home">
-<div id="infoBox" class="card" style="margin:15px;"></div>
-
-<div class="grid">
-<div class="card" onclick="showPage('vozidla')">🚒 Vozidla</div>
-<div class="card" onclick="openSluzby()">📅 Služby</div>
-<div class="card" onclick="showPage('mapa')">🗺️ Mapové podklady</div>
-<div class="card" onclick="openMapaHZS()">📍 Mapa HZS</div>
-<div class="card" onclick="showPage('dzp')">📘 DZP & HK</div>
-<div class="card" onclick="callKOPIS()">📞 KOPIS</div>
-<div class="card" onclick="openPortAll()">🖥️ Port.all</div>
-</div>
+<div id="offlineBar" class="bar bar-offline" hidden>Jste offline – zobrazuje se uložená verze</div>
+<div id="updateBar" class="bar bar-update" hidden>
+  Je dostupná nová verze aplikace. <button id="btnUpdate">Aktualizovat</button>
 </div>
 
-<!-- VOZIDLA -->
-<div id="vozidla" style="display:none;">
-<div class="back" onclick="goHome()">⬅ Zpět</div>
-
-<div class="card" onclick="openCAS()">CAS 20/4000/250 S2R - HKA 701</div>
-<div class="card" onclick="openDA()">DA 12 Renault - HKA 700</div>
-<div class="card">VEA Škoda Yeti - HKA 702</div>
-</div>
-
-<!-- SLUŽBY -->
-<div id="sluzby" style="display:none;">
-<div class="back" onclick="goHome()">⬅ Zpět</div>
-<iframe src="SEM_VLOZ_ODKAZ" style="width:100%; height:90vh; border:none;"></iframe>
-</div>
-
-<!-- MAPA -->
-<div id="mapa" style="display:none;">
-<div class="back" onclick="goHome()">⬅ Zpět</div>
-<iframe src="https://www.google.com/maps/d/embed?mid=12aDzLFcwAqOVW47bT8uIo2bEsoE" style="width:100%; height:90vh; border:none;"></iframe>
-</div>
-
-<!-- DZP MENU -->
-<div id="dzp" style="display:none;">
-<div class="back" onclick="goHome()">⬅ Zpět</div>
-
-<a href="https://drive.google.com/drive/folders/1GEvgAPk4Ir7RxFuXpfOIke4oYePy3Ida" target="_blank" style="text-decoration:none; color:black;">
-  <div class="card">📘 Dokumentace zdolávání požáru</div>
-</a>
-<div class="card" onclick="openHK()">📄 Havarijní karty</div>
-</div>
-
-<!-- DZP VIEW -->
-<div id="dzp_view" style="display:none;">
-<div class="back" onclick="showPage('dzp')">⬅ Zpět</div>
-<iframe id="dzpFrame" style="width:100%; height:90vh; border:none;"></iframe>
-</div>
-
-<!-- HK VIEW -->
-<div id="hk_view" style="display:none;">
-<div class="back" onclick="showPage('dzp')">⬅ Zpět</div>
-<iframe id="hkFrame" style="width:100%; height:90vh; border:none;"></iframe>
-</div>
-
-<!-- HK SEZNAM -->
-<div id="hk_list" style="display:none;">
-<div class="back" onclick="showPage('dzp')">⬅ Zpět</div>
-
-<input class="search" placeholder="🔍 Hledat HK..." oninput="searchHK(this.value)">
-
-<div id="hkContent"></div>
-</div>
-
-<!-- PORT.ALL -->
-<div id="portall" style="display:none;">
-<div class="back" onclick="goHome()">⬅ Zpět</div>
-
-<iframe 
-src="https://jsdh.izscr.cz/" 
-style="width:100%; height:90vh; border:none;">
-</iframe>
-</div>
-<!-- DETAIL -->
-<div id="detail" style="display:none;">
-<div class="back" onclick="showPage('vozidla')">⬅ Zpět</div>
-<input class="search" placeholder="🔍 Hledat..." oninput="searchText(this.value)">
-<div id="content"></div>
-</div>
-
-<script>
-function openSluzby(){
-window.location.href = "https://docs.google.com/spreadsheets/d/1YkziVkwffJxgKvp6J7__u2TVs_T3QOcyAS_QdTm_OFs/edit?gid=1742437687";
-}
-function openMapaHZS() {
-    window.open("https://terinos.izscr.cz/client/", "_blank");
-}
-function callKOPIS() {
-    window.location.href = "tel:+420950739831";
-}
-function openPortAll() {
-    showPage('portall');
-}
-// NAVIGACE
-function showPage(p){
-home.style.display="none";
-vozidla.style.display="none";
-detail.style.display="none";
-sluzby.style.display="none";
-mapa.style.display="none";
-dzp.style.display="none";
-dzp_view.style.display="none";
-hk_view.style.display="none";
-hk_list.style.display="none";
-portall.style.display="none";
-    
-document.getElementById(p).style.display="block";
-title.innerText="JSDH Havířov";
-}
-function goHome(){ showPage("home"); }
-
-// ČAS + SMĚNY
-function updateInfo(){
-
-let box = document.getElementById("infoBox");
-
-let now=new Date();
-let time=now.toLocaleTimeString("cs-CZ");
-let date=now.toLocaleDateString("cs-CZ");
-
-let start=new Date(2024,0,1);
-let diff=Math.floor((now-start)/(1000*60*60*24));
-let smena=["A","B","C"][diff%3];
-
-box.innerHTML = `
-<div style="font-size:18px;font-weight:bold;">${time}</div>
-<div>${date}</div>
-<hr>
-<div style="font-size:20px;">🚒 Směna ${smena}</div>
-`;
-}
-setInterval(updateInfo,1000);
-updateInfo();
-
-// OTEVŘENÍ HASIČŮM.CZ
-function openHasicum(){
-
-let ua = navigator.userAgent || navigator.vendor || window.opera;
-
-// iOS
-if (/iPhone|iPad|iPod/i.test(ua)) {
-
-let start = Date.now();
-
-// pokus otevřít appku
-window.location = "hasicum://";
-
-// fallback na App Store pokud se neotevře
-setTimeout(function(){
-if (Date.now() - start < 2000) {
-window.location = "https://apps.apple.com/cz/app/hasi%C4%8D%C5%AFm-cz/id1571187056";
-}
-}, 1500);
-
-}
-
-// Android
-else if (/android/i.test(ua)) {
-
-let start = Date.now();
-
-window.location = "intent://#Intent;scheme=hasicum;package=cz.hasicum.app;end";
-
-setTimeout(function(){
-if (Date.now() - start < 2000) {
-window.location = "https://play.google.com/store/apps/details?id=cz.hasicum.app";
-}
-}, 1500);
-
-}
-
-// ostatní
-else {
-window.open("https://www.hasicum.cz", "_blank");
-}
-
-}
-
-// RENDER
-function render(data,isCAS){
-let html="";
-
-if(isCAS){
-html+=`
-<div class="quick">
-<div>💧 4000 L vody</div>
-<div>🧯 250 L pěnidlo</div>
-<div>⚡ 324 kW</div>
-<div>🚛 SCANIA</div>
-<div>📅 2021</div>
-<div>🏎️ 110 km/h</div>
-</div>`;
-}else{
-html+=`
-<div class="quick">
-<div>⚡ 88 kW</div>
-<div>🔧 2.5 dCi</div>
-<div>💪 320 Nm</div>
-<div>🚛 3500 kg</div>
-<div>📦 1460 kg</div>
-</div>`;
-}
-
-data.forEach((s,i)=>{
-html+=`
-<div class="section">
-<div class="section-header" onclick="toggle(${i})">${s.nazev}</div>
-<div class="section-content" id="sec${i}">
-${s.veci.map(v=>`<div class="item">${v}</div>`).join("")}
-</div>
-</div>`;
-});
-
-content.innerHTML=html;
-}
-
-// OTEVŘENÍ VOZIDEL
-function openCAS(){
-showPage("detail");
-title.innerText="CAS 20/4000/250 S2R - HKA 701";
-render(sekceCAS,true);
-}
-
-function openDA(){
-showPage("detail");
-title.innerText="DA 12 Renault - HKA 700";
-render(sekceDA,false);
-}
-
-// TOGGLE
-function toggle(i){
-let el=document.getElementById("sec"+i);
-el.style.display=el.style.display==="block"?"none":"block";
-}
-
-// SEARCH
-function normalizeText(text){
-return text
-.toLowerCase()
-.normalize("NFD")
-.replace(/[\u0300-\u036f]/g, "");
-}
-
-function searchText(text){
-
-let search = normalizeText(text);
-
-document.querySelectorAll(".item").forEach(el => {
-
-// uloží původní text jen jednou
-if(!el.dataset.original){
-el.dataset.original = el.textContent;
-}
-
-let original = el.dataset.original;
-let normalized = normalizeText(original);
-
-if(search === ""){
-el.style.display = "block";
-el.textContent = original;
-return;
-}
-
-if(normalized.includes(search)){
-
-el.style.display = "block";
-
-// zvýraznění (bez rozbití iOS)
-let regex = new RegExp(`(${text})`, "gi");
-
-try{
-el.innerHTML = original.replace(regex, `<span style="background:yellow;font-weight:bold;">$1</span>`);
-}catch{
-el.textContent = original;
-}
-
-// otevře sekci
-let parent = el.closest(".section-content");
-if(parent) parent.style.display = "block";
-
-}else{
-el.style.display = "none";
-el.textContent = original;
-}
-
-});
-
-}
-
-// ===== CAS DATA =====
-const sekceCAS = [
-{nazev:"Prostor řidiče a velitele", veci:[
-"1x Držák na tablet + tablet","2x RDST Motorola velitelská","1x Otvírač na brány","1x Severin",
-"2x Pátrací svítilna","2x RDST Matra","1x Balení papírků na PH","1x DP Velitele + Maska",
-"1x Termokamera","1x Pomůcka k chemikáliím","2x Složka s dokumenty","1x Teleskopické zrcátko",
-"1x Vesta HASIČI","1x Vesta VELITEL","1x Zastavovací terč","2x Nabíjecí kabel"
-]},
-{nazev:"Prostor před lavicí hasičů", veci:[
-"1x Zdravotnický batoh","2x Termokamera","2x Plyšáci","1x Dálkoměr",
-"4x Vázák na hadice","1x Krabice průhledná","4x Vesta HASIČI","4x Rhino Evac",
-"4x RDST Motorola","1x Vyváděcí maska","1x Dalekohled","1x Pytlík s popruhy k páteřovce",
-"4x Ruční svítilna","1x Přechodka zásuvka MHZ","1x XAM 2500","2x Vodící lano"
-]},
-{nazev:"Prostor za hasiči", veci:[
-"4x DP Dräger + maska","3x Kompozit. láhev na vzduch","4x Polohovací pás"
-]},
-{nazev:"Pod lavicí hasičů", veci:[
-"4x OPCH - 90","4x Rukavice k OPCH","4x Rybano","1x Pytel na ex",
-"1x Tyč na markýzu","1x Zvedák","1x Hadice na vzduch","1x Igelitová plachta (velká)"
-]},
-{nazev:"Levá přední", veci:[
-"2x Elektrocentrála","1x Kufr elektro vybavení","2x Kalovka","1x Náhradní kotouč k rozbrusu",
-"1x Motorová pila Husqvarna","1x Kanystr dvojitý","1x Nářadí k motorové pile","1x Kanystr 10L",
-"1x Fukar Husqvarna","2x Prodlužovačka 50m","1x Rozbrušovací pila","2x LED světlo 2x stav",
-"1x Motorový naviják","1x Lopatka k pile","1x Zásuvka na 230V","1x Ruční pila",
-"1x Pracovní stůl výsuvný","1x Kabel k napájení"
-]},
-{nazev:"Pravá přední", veci:[
-"2x Kompozit. láhev vzduch","1x Plovoucí čerpadlo","1x Zvedací vak 19t/6t","1x Box vzduchotechnika",
-"2x Podložka k vakům","1x Průmyslový vysavač","2x Stěrky","1x Hadice k vysavači",
-"4x Dopravní kužel","1x Páčicí nářadí","1x Kufr světelné kotouče","2x Hubice k vysavači",
-"1x Teleskopický žebřík","1x Přetlakový ventilátor","1x Box nářadí","2x Náhradní převlečník"
-]},
-{nazev:"Levá prostřední", veci:[
-"4x Hadice B","5x Hadice C","2x Hadice D","1x D program",
-"4x Hadicový koš C","1x Hadicový koš C + otvírač","1x Rozdělovač","1x Proudnice kartušová",
-"4x Přechodka B-C","1x Krtek D","1x Krtek C","1x Kulový ventil",
-"1x Clonová proudnice","1x Proudnice kompakt/clona","3x Klíč na spojky","2x Proudnice turbosupon"
-]},
-{nazev:"Pravá prostřední", veci:[
-"1x Přepravka lezecké","1x Přepravka voda","1x Přepravka pilařské","1x Přepravka sorbční výbava",
-"1x Přepravka sunity","1x Přepravka LBH","1x Přepravka vakuové dlahy","4x Dopravní světelný kužel",
-"1x Vakuová nosítka","1x Lavička"
-]},
-{nazev:"Levá zadní", veci:[
-"1x VRVN","2x Hasičská sekera","1x PHP CO2","1x PHP práškový",
-"1x Klíč k podzemnímu hydrantu","1x Hydrantový nástavec","1x Klíč k nadzemnímu hydrantu","1x Halligen",
-"1x Motykosekera","1x Sekera Fiskars","1x Kaláč","1x Pákové nůžky",
-"1x Nůžky na pletivo","1x Přepravka kurtny","1x Přepravka s řetězy","1x Přepravka igelitové pytle",
-"1x Přepravka s lany","1x Přepravka textilní vědra","1x Zajišťovací klín","1x Dopňovací hadice B"
-]},
-{nazev:"Pravá zadní", veci:[
-"1x Krabice víceúčelová","1x Umytí","1x Lednice s občerstvením","1x Metlička k dekontě",
-"1x Box občerstvení","1x Mikrovlnka"
-]},
-{nazev:"Prostor u čerpadla", veci:[
-"1x Pěnotvorná proudnice","1x Hadice C","3x Klíč na spojky","Ovládání ke stožáru"
-]},
-{nazev:"Střecha", veci:[
-"1x Nastavovací žebřík (4 díly)","1x Trhací hák dřevěný","1x Kansorb","2x Přejezdový můstek",
-"1x Nástavec příčlí na žebřík","1x Kus pro vytvoření A žebříku","1x Vana na úkapy","1x Hadice k přiměšovači",
-"1x Přiměšovač","1x Plovoucí sací koš","1x Klasický sací koš","1x Hadicový sběrač",
-"1x Ejektor","1x Pěnotvorná proudnice P3","1x Ocelové lano","1x Stan žlutý",
-"2x Savice","2x Metla","3x Lopata","1x Páteřová deska","1x Polní lopatka",
-"1x Vidle","1x Páčidlo PU1","1x Pila dlouhého dosahu","2x Tyč stabilizační","2x Dřevěný hranol","1x Dekontaminační bazén"
-]},
-{nazev:"🧗 Lezecké vybavení - 2 sady", veci:[
-"Postroj","Slaňovací 8","Karabiny (ocel + dural)","Rig ID + oc. karabina","odsedák + 2x ocel. karabina","3x Popruh krátký 80 cm",
-"2x Popruh dlouhý 100 cm","Hrudní blokant","Ruční blokant + nášlap",
-"Lékárnička","Evakuační trojúhelník", "Plachta","2x Dvojitá kladka","Chránička na lano"
-]},
-{nazev:"⚙️ Parametry vozidla", veci:[
-"Podvozek: SCANIA","Rok výroby: 2021","Výkon: 324 kW",
-"Objem vody: 4000 L","Pěnidlo: 250 L","Hmotnost: 18 000 kg","Max. rychlost: 110 km/h"
-]}
-];
-
-// ===== DA DATA =====
-const sekceDA = [
-{nazev:"Prostor řidiče", veci:[
-"1x Ovladač vrat","1x RDST GM360","1x Složka s dokumenty",
-"1x Klíč na brány","1x RDST Matra","1x Vesta (velitel)",
-"1x Rádio","2x Světlo na magnet","3x Vesta (hasiči)",
-"1x Řezač pásů/kladívko","1x Dálkový ovladač světla","1x Smetáček",
-"1x Kódovač HZ","1x Tablet (držák, nabíječka)","1x Vytyčovací páska",
-"1x Řezač pásů","1x Fotoaparát"
-]},
-{nazev:"Prostor pod sedadly", veci:[
-"1x Zvedák (hever)","1x Křížový klíč na kola","1x Měnič napětí 1400W",
-"1x Kužel","1x Trychtýř"
-]},
-{nazev:"Prostor nad řidičem", veci:[
-"2x Deka (šedá, červená)","1x Plátěné nosítka","Igelit na sedačky",
-"1x Tyvek","1x Igelitové pytle","1x Dalekohled",
-"1x Modrá plachta","1x Autosada"
-]},
-{nazev:"Prostor pro posádku", veci:[
-"1x Pomocné lano 10m","4x Pitný režim","4x Pláštěnka",
-"1x Bedna občerstvení","1x Bedna nářádí","1x Tyč k markýze"
-]},
-{nazev:"Úložný prostor", veci:[
-"1x Rýč špičatý","1x Lopata","1x Vidle",
-"1x Páčidlo","1x Polní lopatka","1x Motykosekera",
-"1x Kufřík PP","1x VRVN","1x PG 6",
-"1x Sekera Fiskars","1x Pneu","1x Záslepka B",
-"1x Rýč rovný","2x Sekera hasičská","1x Záslepka C",
-"1x Ruční pila","1x Koště","1x Přechod B/C, C/D",
-"1x Pracovní lano","2x Klíč 52","2x Klíč 75/52",
-"1x Plachta","1x Vodící lano","1x Teleskopická pila",
-"1x Skládací kužel","1x Pracovní lano"
-]},
-{nazev:"Hliníková bedna", veci:[
-"1x Pracovní rukavice","2x Sada račna","1x Prodlužovačka 220v",
-"1x Sada tažná tyč (oko, hák, žehlička)"
-]},
-{nazev:"Střecha", veci:[
-"1x Žebřík","2x Držák žebříku","2x Držák savic"
-]}
-];
-
-// ===== DZP / HK =====
-function openDZP(){
-
-let isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
-
-if(isIOS){
-
-alert("Pro otevření DZP použij Safari (Sdílet → Otevřít v Safari)");
-
-}
-
-window.open("https://drive.google.com/drive/folders/1GEvgAPk4Ir7RxFuXpfOIke4oYePy3Ida", "_blank");
-
-}
-
-function openHK(){
-    showPage('hk_list');
-    renderHK(hkData);
-}
-const hkData = [
-{ name: "Bochemie Bohumín - BOCH1", url: "https://kontjas.github.io/jsdh-havirov/HK_BOCH1.pdf" },
-{ name: "Krytý bazén Havířov - KBHA", url: "https://kontjas.github.io/jsdh-havirov/HK_KBHA.pdf" },
-{ name: "Molnlycke Healt Care - MHCP", url: "https://kontjas.github.io/jsdh-havirov/HK_MHCP.pdf" },
-{ name: "Městské koupaliště Havířov - MKHA", url: "https://kontjas.github.io/jsdh-havirov/HK_MKHA.pdf" },
-{ name: "Primagas - PRI", url: "https://kontjas.github.io/jsdh-havirov/HK_PRI.pdf" },
-{ name: "Zimní stadion ČT - ZSCT", url: "https://kontjas.github.io/jsdh-havirov/HK_ZSCT.pdf" },
-{ name: "Zimní stadion Havířov - ZSHA", url: "https://kontjas.github.io/jsdh-havirov/HK_ZSHA.pdf" },
-{ name: "Zimní stadion Orlová - ZSOR", url: "https://kontjas.github.io/jsdh-havirov/HK_ZSOR.pdf" }
-];
-function renderHK(data){
-let html = "";
-
-data.forEach(d => {
-html += `
-<div class="card" onclick="window.open('${d.url}')">
-📄 ${d.name}
-</div>
-`;
-});
-
-hkContent.innerHTML = html;
-}
-
-function searchHK(text){
-let search = text.toLowerCase();
-
-let filtered = hkData.filter(d =>
-d.name.toLowerCase().includes(search)
-);
-
-renderHK(filtered);
-}
-
-</script>
-
-<!-- REGISTRACE SERVICE WORKERU -->
-<script>
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", async () => {
-    try {
-      const registration =
-        await navigator.serviceWorker.register("./service-worker.js");
-
-      console.log("JSDH Service Worker je registrován.");
-
-      registration.addEventListener("updatefound", () => {
-        const newWorker = registration.installing;
-
-        if (newWorker) {
-          newWorker.addEventListener("statechange", () => {
-            if (
-              newWorker.state === "installed" &&
-              navigator.serviceWorker.controller
-            ) {
-              console.log("Je dostupná nová verze aplikace.");
-              alert("Je dostupná aktualizace aplikace JSDH Havířov. Obnovte stránku.");
-            }
-          });
-        }
-      });
-
-    } catch (error) {
-      console.error("Chyba Service Workeru:", error);
-    }
-  });
-}
-</script>
-<script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
-import {
-  getAuth,
-  onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
-import {
-  getFirestore,
-  doc,
-  getDoc
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
-
-// Připojení k Firebase projektu JSDH Havířov
-const firebaseConfig = {
-  apiKey: "AIzaSyBttx_hZ_ggiILqzd7m9VkUbXkQsovPlNk",
-  authDomain: "jsdh-havirov-44d10.firebaseapp.com",
-  projectId: "jsdh-havirov-44d10",
-  storageBucket: "jsdh-havirov-44d10.firebasestorage.app",
-  messagingSenderId: "13527957591",
-  appId: "1:13527957591:web:584149fbc397f642c2e312"
-};
-
-// Inicializace Firebase
-const firebaseApp = initializeApp(firebaseConfig);
-
-// Přihlášení uživatelů
-const auth = getAuth(firebaseApp);
-
-// Databáze uživatelů a jejich oprávnění
-const db = getFirestore(firebaseApp);
-
-// Aktuálně přihlášený uživatel
-let currentUser = null;
-let currentUserRole = null;
-
-// Kontrola přihlášení a oprávnění
-onAuthStateChanged(auth, async (user) => {
-  currentUser = user;
-  currentUserRole = null;
-
-  if (!user) {
-    console.log("Uživatel není přihlášen.");
-    return;
-  }
-
-  try {
-    const userRef = doc(db, "users", user.uid);
-    const userSnapshot = await getDoc(userRef);
-
-    if (!userSnapshot.exists()) {
-      console.error("Uživatel nemá vytvořený profil v databázi.");
-      await auth.signOut();
-      return;
-    }
-
-    const userData = userSnapshot.data();
-    currentUserRole = userData.role || null;
-
-    console.log("Uživatel je přihlášen.");
-    console.log("Role uživatele:", currentUserRole);
-
-  } catch (error) {
-    console.error("Chyba při načítání uživatele:", error);
-  }
-});
-
-// Zpřístupnění funkcí pro další části aplikace
-window.jsdhAuth = {
-  auth,
-  db,
-  getCurrentUser: () => currentUser,
-  getCurrentUserRole: () => currentUserRole
-};
-
-console.log("Firebase JSDH Havířov je inicializován.");
-</script>
+<main id="app">
+
+  <!-- NAČÍTÁNÍ -->
+  <section class="view" data-view="loading">
+    <div class="center-box"><div class="spinner"></div><p>Načítání…</p></div>
+  </section>
+
+  <!-- PŘIHLÁŠENÍ -->
+  <section class="view" data-view="login">
+    <div class="login-card">
+      <img src="./icon-512.png" alt="Znak hasiči Havířov" class="login-logo">
+      <h2>Přihlášení člena</h2>
+      <form id="loginForm" novalidate>
+        <label>E-mail
+          <input type="email" id="loginEmail" autocomplete="username" required>
+        </label>
+        <label>Heslo
+          <input type="password" id="loginPassword" autocomplete="current-password" required>
+        </label>
+        <p id="loginError" class="form-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary" id="loginSubmit">Přihlásit</button>
+      </form>
+      <button type="button" class="btn-link" id="btnReset">Zapomenuté heslo</button>
+      <p class="muted small">Přístup pouze pro členy JSDH Havířov.<br>Účet zakládá správce jednotky.</p>
+    </div>
+  </section>
+
+  <!-- DOMŮ -->
+  <section class="view" data-view="home">
+    <div class="info-card">
+      <div class="info-time" id="infoTime">--:--:--</div>
+      <div class="info-date" id="infoDate"></div>
+      <div class="info-shift">
+        <span>Dnes slouží</span>
+        <strong id="infoShift">Směna –</strong>
+      </div>
+      <div class="info-next" id="infoNext"></div>
+    </div>
+
+    <nav class="grid">
+      <a class="tile" href="#vozidla"><span class="tile-ico">🚒</span>Vozidla</a>
+      <a class="tile" data-ext="sluzby" href="#"><span class="tile-ico">📅</span>Služby</a>
+      <a class="tile" href="#mapa"><span class="tile-ico">🗺️</span>Mapové podklady</a>
+      <a class="tile" data-ext="mapaHZS" href="#"><span class="tile-ico">📍</span>Mapa HZS</a>
+      <a class="tile" href="#dzp"><span class="tile-ico">📘</span>DZP &amp; HK</a>
+      <a class="tile" href="#kontakty"><span class="tile-ico">📞</span>KOPIS a kontakty</a>
+      <a class="tile" href="#portall"><span class="tile-ico">🖥️</span>Port.all</a>
+      <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
+    </nav>
+    <p class="footer-note" id="userInfo"></p>
+  </section>
+
+  <!-- VOZIDLA -->
+  <section class="view" data-view="vozidla">
+    <div class="list" id="vehicleList"></div>
+  </section>
+
+  <!-- DETAIL VOZIDLA -->
+  <section class="view" data-view="vozidlo">
+    <div class="search-wrap">
+      <input type="search" class="search" id="vehicleSearch" placeholder="🔍 Hledat vybavení…" autocomplete="off">
+    </div>
+    <div class="quick" id="vehicleParams"></div>
+    <div class="sections-actions">
+      <button class="btn-link" id="btnExpandAll">Rozbalit vše</button>
+      <button class="btn-link" id="btnCollapseAll">Sbalit vše</button>
+    </div>
+    <div id="vehicleSections"></div>
+    <p class="empty" id="vehicleEmpty" hidden></p>
+  </section>
+
+  <!-- MAPOVÉ PODKLADY -->
+  <section class="view view-frame" data-view="mapa">
+    <div class="frame-actions">
+      <a class="btn btn-small" data-ext="mapovePodkladyOtevrit" href="#">Otevřít v Google Mapách ↗</a>
+    </div>
+    <iframe data-src-key="mapovePodklady" title="Mapové podklady" loading="lazy" allowfullscreen></iframe>
+  </section>
+
+  <!-- DZP & HK -->
+  <section class="view" data-view="dzp">
+    <div class="list">
+      <a class="row" data-ext="dzp" href="#"><span class="row-ico">📘</span><span>Dokumentace zdolávání požárů<small>Google Disk</small></span><span class="row-arrow">↗</span></a>
+      <a class="row" href="#hk"><span class="row-ico">📄</span><span>Havarijní karty<small id="hkCount"></small></span><span class="row-arrow">›</span></a>
+    </div>
+  </section>
+
+  <!-- HAVARIJNÍ KARTY -->
+  <section class="view" data-view="hk">
+    <div class="search-wrap">
+      <input type="search" class="search" id="hkSearch" placeholder="🔍 Hledat kartu (název, kód)…" autocomplete="off">
+    </div>
+    <div class="list" id="hkList"></div>
+    <p class="empty" id="hkEmpty" hidden>Nic nenalezeno.</p>
+  </section>
+
+  <!-- KONTAKTY -->
+  <section class="view" data-view="kontakty">
+    <div class="list" id="contactList"></div>
+  </section>
+
+  <!-- PORT.ALL -->
+  <section class="view view-frame" data-view="portall">
+    <div class="frame-actions">
+      <a class="btn btn-small" data-ext="portAll" href="#">Otevřít v prohlížeči ↗</a>
+    </div>
+    <iframe data-src-key="portAll" title="Port.all" loading="lazy"></iframe>
+  </section>
+
+  <!-- INSTALACE -->
+  <section class="view" data-view="instalace">
+    <div class="text-card">
+      <div id="installReady" hidden>
+        <p>Aplikaci můžete nainstalovat na plochu jedním klepnutím:</p>
+        <button class="btn btn-primary" id="btnInstall">📲 Nainstalovat JSDH Havířov</button>
+      </div>
+      <div id="installDone" hidden>
+        <p>✅ Aplikace už běží jako nainstalovaná.</p>
+      </div>
+      <h3>iPhone / iPad (Safari)</h3>
+      <ol>
+        <li>Otevřete tuto stránku v <strong>Safari</strong>.</li>
+        <li>Klepněte na <strong>Sdílet</strong> (čtvereček se šipkou).</li>
+        <li>Zvolte <strong>Přidat na plochu</strong> a potvrďte.</li>
+      </ol>
+      <h3>Android (Chrome)</h3>
+      <ol>
+        <li>Klepněte na <strong>⋮</strong> vpravo nahoře.</li>
+        <li>Zvolte <strong>Instalovat aplikaci</strong> / <strong>Přidat na plochu</strong>.</li>
+      </ol>
+      <p class="muted small">Po instalaci funguje aplikace i bez signálu (vybavení vozidel, havarijní karty, směny). Mapy, Port.all a služby potřebují internet.</p>
+    </div>
+  </section>
+
+</main>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="./data.js"></script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>
-
-
-
