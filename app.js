@@ -586,8 +586,8 @@ const ROUTES = {
   kontakty:  { title: "KOPIS a kontakty", parent: "" },
   portall:   { title: "Port.all",         parent: "" },
   instalace: { title: "Instalace",        parent: "" },
-  prodychani: { title: "Prodýchání",      parent: "" },
-  "prodychani-prehled": { title: "Přehled prodýchání", parent: "#prodychani", prodychani: true },
+  prodychani: { title: "Použití DP",      parent: "" },
+  "prodychani-prehled": { title: "Přehled použití DP", parent: "#prodychani", prodychani: true },
   clenove:   { title: "Správa členů",     parent: "", admin: true },
   obsah:     { title: "Správa obsahu",    parent: "", admin: true }
 };
@@ -840,7 +840,7 @@ async function onLogout() {
 }
 
 // ---------------------------------------------------------------------
-// Prodýchání – zápis použití dýchací techniky
+// Použití DP – zápis použití dýchací techniky
 //   zapisuje každý člen, přehled vidí jen PD_PREHLED funkce
 // ---------------------------------------------------------------------
 const PD_POCTY = { lahev: 18, maska: 10, nosic: 6 };
@@ -1012,10 +1012,10 @@ async function flushPdFronta() {
         await odesliPd(z);
         setPdFronta(pdFronta().filter(x => x.id !== z.id));
       } catch (ex) {
-        console.warn("Zápis prodýchání zatím nelze odeslat:", ex);
+        console.warn("Zápis použití DP zatím nelze odeslat:", ex);
         if (ex.code === "permission-denied" || ex.code === "invalid-argument") {
           setPdFronta(pdFronta().filter(x => x.id !== z.id)); // neplatný zápis by blokoval frontu
-          toast("Jeden zápis prodýchání byl odmítnut: " + ex.code, 4000);
+          toast("Jeden zápis použití DP byl odmítnut: " + ex.code, 4000);
         } else break;
       }
     }
@@ -1112,7 +1112,7 @@ function subscribePd() {
     pdNacteno = true;
     renderPd();
   }, err => {
-    console.warn("Prodýchání nelze načíst:", err);
+    console.warn("Použití DP nelze načíst:", err);
     pdNacteno = true;
     pdZaznamy = [];
     renderPd(err.code === "permission-denied" ? "Nemáte oprávnění zobrazit zápisy." : "Zápisy se nepodařilo načíst (připojení?).");
@@ -1216,7 +1216,7 @@ function exportPdCsv() {
   const csv = "﻿" + rows.map(r => r.map(q).join(";")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  a.download = `prodychani-${localDateTimeValue().slice(0, 10)}.csv`;
+  a.download = `pouziti-dp-${localDateTimeValue().slice(0, 10)}.csv`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

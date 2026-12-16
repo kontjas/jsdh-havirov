@@ -5,7 +5,7 @@
 //  Havarijní karty a obsah tu NEJSOU – stahuje je až přihlášený člen
 //  z Firebase a ukládá si je do zařízení (viz app.js).
 // =====================================================================
-const VERZE = "2026-12-16-4";
+const VERZE = "2026-12-16-5";
 const CACHE_NAME = "jsdh-havirov-" + VERZE;
 const RUNTIME_CACHE = "jsdh-havirov-runtime";
 
@@ -19,7 +19,8 @@ const APP_FILES = [
   "./icon.png",
   "./icon-192.png",
   "./icon-512.png",
-  "./icon-maskable-512.png"
+  "./icon-maskable-512.png",
+  "./dychaci-pristroj.svg"
 ];
 
 // Knihovny Firebase (přihlášení) a PDF.js (zobrazení karet) – verzované soubory,

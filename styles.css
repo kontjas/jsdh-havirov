@@ -422,3 +422,4 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .admin-form .pd-sel { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .admin-form .pd-sel select { font-size: 17px; font-weight: 700; padding: 9px 6px; text-align: center; }
 .member-edit.admin-form { margin-bottom: 0; }
+.tile-img { width: 1.6em; height: 1.6em; display: block; margin: -0.15em 0; }
