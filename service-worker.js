@@ -5,7 +5,7 @@
 //  Havarijní karty a obsah tu NEJSOU – stahuje je až přihlášený člen
 //  z Firebase a ukládá si je do zařízení (viz app.js).
 // =====================================================================
-const VERZE = "2026-12-16-10";
+const VERZE = "2026-12-16-11";
 const CACHE_NAME = "jsdh-havirov-" + VERZE;
 const RUNTIME_CACHE = "jsdh-havirov-runtime";
 
@@ -48,6 +48,37 @@ self.addEventListener("activate", event => {
       .filter(k => k.startsWith("jsdh-havirov-") && k !== CACHE_NAME && k !== RUNTIME_CACHE)
       .map(k => caches.delete(k)));
     await self.clients.claim();
+  })());
+});
+
+// ---- Oznámení (Firebase Cloud Messaging posílá jen data, zobrazíme je sami)
+self.addEventListener("push", event => {
+  let p = {};
+  try { p = event.data ? event.data.json() : {}; } catch { p = {}; }
+  const d = p.data || {};
+  const n = p.notification || {};
+  const title = d.title || n.title || "JSDH Havířov";
+  event.waitUntil(self.registration.showNotification(title, {
+    body: d.body || n.body || "",
+    icon: "./icon-192.png",
+    badge: "./icon-192.png",
+    tag: d.tag || undefined,
+    renotify: !!d.tag && d.renotify === "1",
+    data: { url: d.url || "./" }
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || "./", self.registration.scope).href;
+  event.waitUntil((async () => {
+    const okna = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const okno = okna.find(c => c.url.startsWith(self.registration.scope));
+    if (okno) {
+      okno.postMessage({ typ: "otevrit", url });
+      return okno.focus();
+    }
+    return self.clients.openWindow(url);
   })());
 });
 

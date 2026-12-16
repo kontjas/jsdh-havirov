@@ -474,3 +474,14 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 /* ---------- Nové heslo ---------- */
 .heslo-ukaz { flex-direction: row !important; align-items: center; gap: 8px; font-weight: 600; }
 .heslo-ukaz input { width: auto; }
+
+/* ---------- Oznámení ---------- */
+.notif-card {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px;
+  border-radius: 14px; background: var(--card); border: 1px solid var(--line);
+}
+.notif-card.is-on { border-color: rgba(67, 160, 71, .5); }
+.notif-ico { font-size: 22px; flex: none; }
+.notif-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.notif-text small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.notif-card .btn { flex: none; }

@@ -700,12 +700,13 @@ function setUser(u) {
   if (u) localStorage.setItem(MEMBER_KEY, JSON.stringify(u));
   else localStorage.removeItem(MEMBER_KEY);
   setUserInfo();
-  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); }
+  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); obnovOznameni(); }
   else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeAdresar(); }
   renderObsah();
 }
 
 function setUserInfo() {
+  renderNotifCard();
   const u = ucet();
   if (!u) { $("#userInfo").textContent = ""; return; }
   const f = funkceNazvy(funkceOf(u));
@@ -928,8 +929,152 @@ async function onHesloSubmit(e) {
   }
 }
 
+// ---------------------------------------------------------------------
+// Oznámení na telefon (Firebase Cloud Messaging)
+//   změna stavu techniky → všichni, kdo mají oznámení zapnutá
+//   zápis použití DP → technici chemické služby
+// ---------------------------------------------------------------------
+const VAPID_KEY = "BPTwj6UZAImT7Kxhbd64GswQKG72jl3xZFi0pDwpcsIdbFcMbaz3ICLVI0tQ8VZAGGCOZmZxrOhysmj-9RCXLNE";
+const NOTIF_KEY = "jsdh_oznameni"; // { uid, token }
+let notifPrace = false;
+let notifObnoveno = false;
+
+function notifUlozene() {
+  try { return JSON.parse(localStorage.getItem(NOTIF_KEY)) || null; } catch { return null; }
+}
+function jeIos() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+function jeNainstalovana() {
+  return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+}
+function notifPodpora() {
+  return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
+}
+
+async function messagingMod() {
+  return import(`https://www.gstatic.com/firebasejs/${FIREBASE_VER}/firebase-messaging.js`);
+}
+
+function notifCo() {
+  const u = state.user;
+  const dp = u && funkceOf(u).includes("technik-chemicke");
+  return dp ? "Změny stavu techniky a nové zápisy použití DP." : "Změny stavu techniky.";
+}
+
+function renderNotifCard() {
+  const card = $("#notifCard");
+  if (!card) return;
+  if (!state.user || nahled) { card.hidden = true; return; }
+  const btn = $("#btnNotif");
+  const text = $("#notifText");
+  const ulozene = notifUlozene();
+  card.hidden = false;
+  card.classList.remove("is-on");
+  btn.hidden = false;
+  btn.disabled = notifPrace;
+  if (!notifPodpora()) {
+    if (jeIos() && !jeNainstalovana()) {
+      text.textContent = "Na iPhonu nejdřív přidejte aplikaci na plochu, pak tu oznámení zapnete.";
+      btn.textContent = "Jak na to";
+      btn.dataset.akce = "instalace";
+    } else {
+      card.hidden = true;
+    }
+    return;
+  }
+  if (Notification.permission === "denied") {
+    $("#notifIco").textContent = "🔕";
+    $("#notifTitle").textContent = "Oznámení na telefon";
+    text.textContent = "Oznámení jsou zakázaná. Povolte je v nastavení telefonu nebo prohlížeče pro tuto aplikaci.";
+    btn.hidden = true;
+    return;
+  }
+  if (Notification.permission === "granted" && ulozene && ulozene.uid === state.user.uid) {
+    card.classList.add("is-on");
+    $("#notifIco").textContent = "🔔";
+    $("#notifTitle").textContent = "Oznámení zapnutá";
+    text.textContent = notifCo();
+    btn.textContent = "Vypnout";
+    btn.dataset.akce = "vypnout";
+    return;
+  }
+  $("#notifIco").textContent = "🔕";
+  $("#notifTitle").textContent = "Oznámení na telefon";
+  text.textContent = notifCo();
+  btn.textContent = notifPrace ? "Zapínám…" : "Zapnout";
+  btn.dataset.akce = "zapnout";
+}
+
+async function ulozToken() {
+  const reg = await navigator.serviceWorker.ready;
+  const m = await messagingMod();
+  if (!(await m.isSupported())) throw new Error("nepodporováno");
+  const token = await m.getToken(m.getMessaging(fb.app), { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+  if (!token) throw new Error("žádný token");
+  const { fsMod, db } = fb;
+  const stare = notifUlozene();
+  if (stare && stare.token !== token) await fsMod.deleteDoc(fsMod.doc(db, "tokeny", stare.token)).catch(() => {});
+  await fsMod.setDoc(fsMod.doc(db, "tokeny", token), {
+    uid: state.user.uid,
+    zarizeni: navigator.userAgent.slice(0, 300),
+    aktualizovano: fsMod.serverTimestamp()
+  });
+  localStorage.setItem(NOTIF_KEY, JSON.stringify({ uid: state.user.uid, token }));
+}
+
+async function onNotifBtn() {
+  const akce = $("#btnNotif").dataset.akce;
+  if (akce === "instalace") { location.hash = "#instalace"; return; }
+  if (blokNahled()) return;
+  if (!fb || !navigator.onLine) { toast("Oznámení lze nastavit jen s připojením k internetu."); return; }
+  notifPrace = true;
+  renderNotifCard();
+  try {
+    if (akce === "vypnout") {
+      await vypniOznameni();
+      toast("Oznámení vypnuta.");
+    } else {
+      const p = await Notification.requestPermission();
+      if (p !== "granted") { toast("Bez povolení oznámení to nepůjde.", 4000); return; }
+      await ulozToken();
+      toast("🔔 Oznámení zapnutá.");
+    }
+  } catch (ex) {
+    console.error("Oznámení:", ex);
+    toast("Oznámení se nepodařilo nastavit: " + (ex.code || ex.message), 5000);
+  } finally {
+    notifPrace = false;
+    renderNotifCard();
+  }
+}
+
+async function vypniOznameni() {
+  const ulozene = notifUlozene();
+  localStorage.removeItem(NOTIF_KEY);
+  if (!ulozene || !fb) return;
+  await fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "tokeny", ulozene.token)).catch(() => {});
+  try {
+    const m = await messagingMod();
+    await m.deleteToken(m.getMessaging(fb.app));
+  } catch { /* nevadí */ }
+}
+
+// Po přihlášení tiše obnovit token (může se časem změnit)
+async function obnovOznameni() {
+  if (notifObnoveno || !fb || !state.user || nahled || !navigator.onLine) return;
+  if (!notifPodpora() || Notification.permission !== "granted") return;
+  const ulozene = notifUlozene();
+  if (!ulozene || ulozene.uid !== state.user.uid) return; // na tomto zařízení zapnul někdo jiný
+  notifObnoveno = true;
+  try { await ulozToken(); } catch (ex) { console.warn("Token oznámení nelze obnovit:", ex); }
+  renderNotifCard();
+}
+
 async function onLogout() {
   if (!confirm("Opravdu se odhlásit?")) return;
+  await vypniOznameni(); // odhlášený telefon už oznámení dostávat nemá
+  notifObnoveno = false;
   setUser(null);
   if (fb) await fb.authMod.signOut(fb.auth).catch(() => {});
   location.hash = "#";
@@ -2393,6 +2538,16 @@ function bindEvents() {
   $("#btnBack").addEventListener("click", goBack);
   $("#btnLogout").addEventListener("click", onLogout);
   $("#loginForm").addEventListener("submit", onLogin);
+  $("#btnNotif").addEventListener("click", onNotifBtn);
+  if ("serviceWorker" in navigator) {
+    // klepnutí na oznámení, když už je aplikace otevřená
+    navigator.serviceWorker.addEventListener("message", e => {
+      if (e.data && e.data.typ === "otevrit") {
+        const h = new URL(e.data.url).hash;
+        location.hash = h || "#";
+      }
+    });
+  }
   $("#hesloForm").addEventListener("submit", onHesloSubmit);
   $("#hesloUkaz").addEventListener("change", e => {
     $("#hesloNove").type = $("#hesloZnovu").type = e.target.checked ? "text" : "password";
