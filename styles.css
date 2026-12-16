@@ -356,3 +356,26 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
   .pdf-pages { max-width: 1100px; margin: 0 auto; }
   .view[data-view="obsah"] .list { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ---------- FUNKCE ČLENŮ ---------- */
+.funkce-field { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.funkce-field legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 6px; }
+.funkce-field p { margin: 0; }
+.funkce-list { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.admin-form .funkce-opt, .funkce-opt {
+  display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 9px 11px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  font-weight: 500; font-size: 15px; cursor: pointer;
+}
+.funkce-opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--red-2); flex: none; }
+.funkce-opt:has(input:checked) { border-color: var(--red-2); }
+.funkce-opt:has(input:disabled) { opacity: .7; cursor: default; }
+.funkce-spravce { border-style: dashed; }
+.funkce-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.funkce-badge { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--line); }
+.funkce-badge-spravce { background: var(--red-2); color: #fff; }
+.funkce-none { background: transparent; border: 1px dashed var(--muted); color: var(--muted); font-weight: 500; }
+.member-edit { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.member-edit p { margin: 0; }
+@media (min-width: 560px) { .funkce-list { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 900px) { .view[data-view="clenove"] .admin-form .funkce-list { grid-template-columns: 1fr; } }

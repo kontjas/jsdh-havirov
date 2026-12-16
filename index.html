@@ -195,12 +195,11 @@
       <label>Jméno a příjmení
         <input type="text" id="mName" autocomplete="off">
       </label>
-      <label>Role
-        <select id="mRole">
-          <option value="member">Člen</option>
-          <option value="admin">Správce (admin)</option>
-        </select>
-      </label>
+      <fieldset class="funkce-field">
+        <legend>Funkce <span class="muted small">(lze vybrat více)</span></legend>
+        <div class="funkce-list" id="mFunkce"></div>
+        <p class="muted small">Správce může spravovat členy a obsah aplikace.</p>
+      </fieldset>
       <p id="memberError" class="form-error" role="alert"></p>
       <button type="submit" class="btn btn-primary" id="memberSubmit">➕ Přidat člena</button>
       <p class="muted small">Účet se založí s náhodným heslem, které nikdo nezná. Člen dostane e-mail s odkazem, kde si nastaví vlastní heslo.</p>

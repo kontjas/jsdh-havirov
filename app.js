@@ -669,10 +669,17 @@ function setUser(u) {
   state.user = u;
   if (u) localStorage.setItem(MEMBER_KEY, JSON.stringify(u));
   else localStorage.removeItem(MEMBER_KEY);
-  $("#userInfo").textContent = u ? `Přihlášen: ${u.jmeno || u.email}${u.role ? " · " + u.role : ""}` : "";
+  setUserInfo();
   if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); }
   else { unsubscribeStatuses(); unsubscribeObsah(); }
   renderObsah();
+}
+
+function setUserInfo() {
+  const u = state.user;
+  if (!u) { $("#userInfo").textContent = ""; return; }
+  const f = funkceNazvy(funkceOf(u));
+  $("#userInfo").textContent = `Přihlášen: ${u.jmeno || u.email}${f.length ? " · " + f.join(", ") : ""}`;
 }
 
 const AUTH_ERRORS = {
@@ -723,7 +730,10 @@ async function initAuth() {
           return;
         }
         const data = snap.data();
-        setUser({ uid: user.uid, email: user.email, role: data.role || null, jmeno: data.jmeno || "" });
+        setUser({
+          uid: user.uid, email: user.email, role: data.role || null, jmeno: data.jmeno || "",
+          funkce: Array.isArray(data.funkce) ? data.funkce : []
+        });
       } catch (err) {
         // Offline: použijeme dříve ověřený profil
         const c = cachedMember();
@@ -764,6 +774,7 @@ async function acceptInvite(user) {
       email,
       jmeno: d.jmeno || "",
       role: d.role,
+      funkce: Array.isArray(d.funkce) ? d.funkce : [],
       vytvoreno: fsMod.serverTimestamp(),
       vytvoril: d.vytvoril || "pozvánka"
     });
@@ -829,7 +840,53 @@ function isAdmin() {
   return !!(state.user && state.user.role === "admin" && fb);
 }
 
-const ROLE_NAZVY = { admin: "Správce", member: "Člen" };
+// Funkce členů – člen jich může mít více. "Správce" zároveň dává práva admina
+// (správa členů a obsahu); ostatní funkce jsou zatím informativní.
+const FUNKCE = [
+  { id: "hasic",             nazev: "Hasič" },
+  { id: "strojnik",          nazev: "Strojník" },
+  { id: "velitel-druzstva",  nazev: "Velitel družstva" },
+  { id: "velitel-jednotky",  nazev: "Velitel jednotky" },
+  { id: "technik-strojni",   nazev: "Technik strojní služby" },
+  { id: "technik-technicke", nazev: "Technik technické služby" },
+  { id: "technik-chemicke",  nazev: "Technik chemické služby" },
+  { id: "spravce",           nazev: "Správce" }
+];
+const FUNKCE_IDS = FUNKCE.map(f => f.id);
+
+// Funkce člena v pevném pořadí; u starších profilů bez funkcí odvodí Správce z role
+function funkceOf(m) {
+  const f = Array.isArray(m && m.funkce) ? m.funkce : [];
+  const set = new Set(f);
+  if (m && m.role === "admin") set.add("spravce");
+  return FUNKCE_IDS.filter(id => set.has(id));
+}
+
+function funkceNazvy(ids) {
+  return ids.map(id => (FUNKCE.find(f => f.id === id) || { nazev: id }).nazev);
+}
+
+function roleFor(funkce) {
+  return funkce.includes("spravce") ? "admin" : "member";
+}
+
+function funkceCheckboxes(selected, lockSpravce = false) {
+  return FUNKCE.map(f => {
+    const checked = selected.includes(f.id) ? " checked" : "";
+    const lock = lockSpravce && f.id === "spravce" ? " disabled" : "";
+    return `<label class="funkce-opt${f.id === "spravce" ? " funkce-spravce" : ""}"><input type="checkbox" name="funkce" value="${f.id}"${checked}${lock}>${escapeHtml(f.nazev)}</label>`;
+  }).join("");
+}
+
+function readFunkce(root) {
+  return $$('input[name="funkce"]', root).filter(i => i.checked).map(i => i.value);
+}
+
+function funkceBadges(ids) {
+  if (!ids.length) return `<span class="funkce-badge funkce-none">Funkce nenastavena</span>`;
+  return ids.map(id => `<span class="funkce-badge${id === "spravce" ? " funkce-badge-spravce" : ""}">${escapeHtml(funkceNazvy([id])[0])}</span>`).join("");
+}
+
 let members = [];
 
 function randomPassword() {
@@ -882,7 +939,7 @@ function renderMembers(query = "") {
   $("#memberEmpty").textContent = "Žádní členové.";
   $("#memberList").innerHTML = list.map(m => {
     const me = m.uid === state.user.uid;
-    const role = m.role === "admin" ? "admin" : "member";
+    const funkce = funkceOf(m);
     return `
       <div class="member" data-uid="${escapeHtml(m.uid)}">
         <div class="member-head">
@@ -891,17 +948,21 @@ function renderMembers(query = "") {
             <div class="member-email">${escapeHtml(m.email || "e-mail nedoplněn · " + m.uid)}</div>
             ${m.pending ? `<div class="member-pending">⏳ Čeká na první přihlášení</div>` : ""}
           </div>
-          <span class="role-badge role-${role}">${ROLE_NAZVY[role]}</span>
         </div>
-        ${me ? "" : `
+        <div class="funkce-badges">${funkceBadges(funkce)}</div>
         <div class="member-actions">
-          <select data-act="role" aria-label="Role">
-            <option value="member"${role === "member" ? " selected" : ""}>Člen</option>
-            <option value="admin"${role === "admin" ? " selected" : ""}>Správce</option>
-          </select>
-          ${m.email ? `<button class="btn" data-act="reset" type="button">✉️ Poslat odkaz na heslo</button>` : ""}
-          <button class="btn btn-danger" data-act="remove" type="button">${m.pending ? "Zrušit pozvánku" : "Odebrat přístup"}</button>
-        </div>`}
+          <button class="btn" data-act="edit" type="button">✏️ Upravit funkce</button>
+          ${!me && m.email ? `<button class="btn" data-act="reset" type="button">✉️ Poslat odkaz na heslo</button>` : ""}
+          ${me ? "" : `<button class="btn btn-danger" data-act="remove" type="button">${m.pending ? "Zrušit pozvánku" : "Odebrat přístup"}</button>`}
+        </div>
+        <div class="member-edit" hidden>
+          <div class="funkce-list">${funkceCheckboxes(funkce, me)}</div>
+          ${me ? `<p class="muted small">Funkci Správce si sami odebrat nemůžete.</p>` : ""}
+          <div class="status-buttons">
+            <button class="btn" data-act="cancel" type="button">Zrušit</button>
+            <button class="btn btn-primary" data-act="save" type="button">Uložit funkce</button>
+          </div>
+        </div>
       </div>`;
   }).join("");
 }
@@ -910,12 +971,14 @@ async function onAddMember(e) {
   e.preventDefault();
   const email = $("#mEmail").value.trim().toLowerCase();
   const jmeno = $("#mName").value.trim();
-  const role = $("#mRole").value;
+  const funkce = readFunkce($("#mFunkce"));
+  const role = roleFor(funkce);
   const err = $("#memberError");
   const btn = $("#memberSubmit");
   err.textContent = "";
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = "Zadejte platný e-mail."; return; }
+  if (!funkce.length) { err.textContent = "Vyberte alespoň jednu funkci."; return; }
   if (members.some(m => (m.email || "").toLowerCase() === email)) { err.textContent = "Tento člen už v seznamu je."; return; }
 
   btn.disabled = true;
@@ -926,7 +989,7 @@ async function onAddMember(e) {
   try {
     // 1) Pozvánka – díky ní dostane člen přístup i tehdy, když další krok selže
     await fsMod.setDoc(fsMod.doc(db, "pozvanky", email), {
-      email, jmeno, role,
+      email, jmeno, role, funkce,
       vytvoreno: fsMod.serverTimestamp(),
       vytvoril: state.user.email
     });
@@ -947,7 +1010,7 @@ async function onAddMember(e) {
     if (uid) {
       step = "profil";
       await fsMod.setDoc(fsMod.doc(db, "users", uid), {
-        email, jmeno, role,
+        email, jmeno, role, funkce,
         vytvoreno: fsMod.serverTimestamp(),
         vytvoril: state.user.email
       }).catch(ex => console.warn("Profil se uloží až při přihlášení:", ex));
@@ -987,10 +1050,22 @@ async function onMemberAction(e) {
   const inviteRef = m.email ? fsMod.doc(db, "pozvanky", m.email.toLowerCase()) : null;
 
   try {
-    if (act === "role" && e.type === "change") {
-      if (!m.pending) await fsMod.updateDoc(fsMod.doc(db, "users", m.uid), { role: el.value });
-      if (m.hasInvite && inviteRef) await fsMod.updateDoc(inviteRef, { role: el.value });
-      toast(`Role změněna na: ${ROLE_NAZVY[el.value]}`);
+    if (act === "edit" && e.type === "click") {
+      $(".member-edit", card).hidden = false;
+      el.hidden = true;
+    } else if (act === "cancel" && e.type === "click") {
+      renderMembers($("#memberSearch").value);
+    } else if (act === "save" && e.type === "click") {
+      const me = m.uid === state.user.uid;
+      const funkce = readFunkce(card);
+      if (me && !funkce.includes("spravce")) funkce.push("spravce"); // sám sobě Správce neodebere
+      if (!funkce.length) { toast("Vyberte alespoň jednu funkci."); return; }
+      const zmena = { funkce: FUNKCE_IDS.filter(id => funkce.includes(id)), role: roleFor(funkce) };
+      el.disabled = true;
+      if (!m.pending) await fsMod.updateDoc(fsMod.doc(db, "users", m.uid), zmena);
+      if (m.hasInvite && inviteRef) await fsMod.updateDoc(inviteRef, zmena);
+      if (me) { state.user = { ...state.user, ...zmena }; setUserInfo(); }
+      toast(`Funkce uloženy: ${funkceNazvy(zmena.funkce).join(", ")}`);
       await loadMembers();
     } else if (act === "reset" && e.type === "click") {
       await authMod.sendPasswordResetEmail(auth, m.email);
@@ -1006,7 +1081,7 @@ async function onMemberAction(e) {
   } catch (ex) {
     console.error(ex);
     toast("Akce se nezdařila: " + (ex.code || ex.message), 4000);
-    if (act === "role") loadMembers();
+    if (act === "save") loadMembers();
   }
 }
 
@@ -1339,6 +1414,7 @@ function bindEvents() {
 
 function start() {
   bindEvents();
+  $("#mFunkce").innerHTML = funkceCheckboxes(["hasic"]); // nový člen: výchozí Hasič
   renderObsah();
   updateClock();
   setInterval(updateClock, 1000);

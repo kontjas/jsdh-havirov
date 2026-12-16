@@ -20,13 +20,26 @@ service cloud.firestore {
       return request.resource.data.role in ['member', 'admin'];
     }
 
-    // Pozvánka pro daný e-mail (založil ji správce)?
+    // Funkce člena: aspoň jedna, jen z povoleného seznamu,
+    // a funkce "spravce" právě tehdy, když má role "admin".
+    function validFunkce() {
+      let f = request.resource.data.get('funkce', []);
+      return f is list
+        && f.size() > 0
+        && f.size() <= 8
+        && f.hasOnly(['hasic', 'strojnik', 'velitel-druzstva', 'velitel-jednotky',
+                      'technik-strojni', 'technik-technicke', 'technik-chemicke', 'spravce'])
+        && (('spravce' in f) == (request.resource.data.role == 'admin'));
+    }
+
+    // Pozvánka pro daný e-mail (založil ji správce)? Profil musí mít stejnou roli i funkce.
     function invitedWithRole() {
+      let invPath = /databases/$(database)/documents/pozvanky/$(request.auth.token.email.lower());
       return request.auth != null
         && request.auth.token.email != null
-        && exists(/databases/$(database)/documents/pozvanky/$(request.auth.token.email.lower()))
-        && request.resource.data.role ==
-           get(/databases/$(database)/documents/pozvanky/$(request.auth.token.email.lower())).data.role;
+        && exists(invPath)
+        && request.resource.data.role == get(invPath).data.role
+        && request.resource.data.get('funkce', []) == get(invPath).data.get('funkce', []);
     }
 
     match /users/{userId} {
@@ -35,11 +48,12 @@ service cloud.firestore {
                   && (request.auth.uid == userId || isAdmin());
 
       // Profil zakládá správce, nebo si ho člen založí sám z pozvánky.
-      allow create: if (isAdmin() && validRole())
+      allow create: if (isAdmin() && validRole() && validFunkce())
                     || (request.auth != null && request.auth.uid == userId && invitedWithRole());
 
-      // Upravovat profily může jen správce.
-      allow update: if isAdmin() && validRole();
+      // Upravovat profily může jen správce. Sám sobě Správce odebrat nemůže.
+      allow update: if isAdmin() && validRole() && validFunkce()
+                    && (request.auth.uid != userId || request.resource.data.role == 'admin');
 
       // Správce může odebrat přístup komukoli kromě sebe.
       allow delete: if isAdmin() && request.auth.uid != userId;
@@ -50,7 +64,7 @@ service cloud.firestore {
       allow read: if isAdmin()
                   || (request.auth != null && request.auth.token.email != null
                       && request.auth.token.email.lower() == email);
-      allow write: if isAdmin() && (request.method == 'delete' || validRole());
+      allow write: if isAdmin() && (request.method == 'delete' || (validRole() && validFunkce()));
     }
 
     // Obsah aplikace (vozidla, vybavení, kontakty, odkazy, seznam karet).
