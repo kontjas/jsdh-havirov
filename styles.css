@@ -470,3 +470,7 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
   padding: 11px; font: inherit; font-size: 16px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); resize: vertical;
 }
+
+/* ---------- Nové heslo ---------- */
+.heslo-ukaz { flex-direction: row !important; align-items: center; gap: 8px; font-weight: 600; }
+.heslo-ukaz input { width: auto; }

@@ -589,7 +589,7 @@ const ROUTES = {
   instalace: { title: "Instalace",        parent: "" },
   prodychani: { title: "Použití DP",      parent: "" },
   "prodychani-prehled": { title: "Přehled použití DP", parent: "#prodychani", prodychani: true },
-  pop:        { title: "POP",             parent: "" },
+  pop:        { title: "POP",             parent: "", popPrehled: true },
   "pop-novy": { title: "Zapsat POP",      parent: "#pop" },
   clenove:  { title: "Správa členů",     parent: "", admin: true },
   obsah:     { title: "Správa obsahu",    parent: "", admin: true }
@@ -611,6 +611,16 @@ function showView(name) {
 }
 
 function route() {
+  // odkaz z e-mailu: nastavení nového hesla
+  if (akceOdkaz && akceOdkaz.mode === "resetPassword" && location.search.includes("oobCode")) {
+    $("#btnBack").hidden = true;
+    $("#btnLogout").hidden = true;
+    $("#topLogo").hidden = false;
+    setTitle("Nové heslo");
+    showView("heslo");
+    prepHeslo();
+    return;
+  }
   if (!state.authReady) { showView("loading"); return; }
   if (!state.user) {
     $("#btnBack").hidden = true;
@@ -624,9 +634,10 @@ function route() {
   let key = ROUTES[name] ? name : "home";
   if (ROUTES[key].admin && !isAdmin()) key = "home";
   if (ROUTES[key].prodychani && !canSeeProdychani()) key = "prodychani";
+  if (ROUTES[key].popPrehled && !canSeePop()) key = "pop-novy";
   $("#tileAdmin").hidden = !isAdmin();
   $("#tileObsah").hidden = !isAdmin();
-  const r = ROUTES[key];
+  const r = routeInfo(key);
 
   $("#btnBack").hidden = r.parent === null;
   $("#topLogo").hidden = r.parent !== null;
@@ -651,9 +662,15 @@ function route() {
   window.scrollTo(0, 0);
 }
 
+// člen bez přístupu k historii POP se ze zápisu vrací domů
+function routeInfo(key) {
+  const r = ROUTES[key];
+  return r && key === "pop-novy" && !canSeePop() ? { ...r, parent: "" } : r;
+}
+
 function goBack() {
   const [name] = location.hash.replace(/^#/, "").split("/");
-  const r = ROUTES[name];
+  const r = routeInfo(name);
   if (!r || r.parent === null) return;
   location.hash = r.parent || "#";
 }
@@ -718,6 +735,7 @@ async function initAuth() {
     ]);
     const app = appMod.initializeApp(firebaseConfig);
     const auth = authMod.getAuth(app);
+    auth.languageCode = "cs";
     const db = fsMod.getFirestore(app);
     const storage = stMod.getStorage(app);
     fb = { app, auth, db, storage, appMod, authMod, fsMod, stMod };
@@ -832,9 +850,81 @@ async function onResetPassword() {
   if (!fb) return;
   try {
     await fb.authMod.sendPasswordResetEmail(fb.auth, email);
-    toast("Pokud účet existuje, přišel vám e-mail pro obnovu hesla.", 4000);
+    toast("Pokud účet existuje, přišel vám e-mail s odkazem na nové heslo. Nevidíte ho? Podívejte se i do složky Spam.", 6000);
   } catch (err) {
     $("#loginError").textContent = AUTH_ERRORS[err.code] || "Odeslání se nezdařilo.";
+  }
+}
+
+// ---- Nastavení nového hesla přímo v aplikaci (odkaz z e-mailu)
+const akceOdkaz = (() => {
+  const p = new URLSearchParams(location.search);
+  return p.get("oobCode") ? { mode: p.get("mode"), kod: p.get("oobCode") } : null;
+})();
+let hesloStav = null; // null → ještě neověřeno, "overuji", "ok", "chyba"
+
+function hesloKonec() {
+  history.replaceState(null, "", location.pathname + location.hash);
+}
+
+async function prepHeslo() {
+  if (hesloStav || !fb) return;
+  hesloStav = "overuji";
+  const info = $("#hesloInfo");
+  try {
+    const email = await fb.authMod.verifyPasswordResetCode(fb.auth, akceOdkaz.kod);
+    hesloStav = "ok";
+    $("#hesloEmail").value = email;
+    info.innerHTML = `Účet: <strong>${escapeHtml(email)}</strong><br>Zvolte si nové heslo (alespoň 8 znaků).`;
+    $("#hesloForm").hidden = false;
+    $("#hesloNove").focus();
+  } catch (err) {
+    hesloStav = "chyba";
+    console.warn(err);
+    info.textContent = err.code === "auth/network-request-failed"
+      ? "Chybí připojení k internetu. Otevřete odkaz znovu, až budete online."
+      : "Odkaz už neplatí (vypršel nebo byl použit). Na přihlašovací obrazovce zadejte e-mail a klikněte na „Zapomenuté heslo“ – přijde nový.";
+    $("#btnHesloZpet").hidden = false;
+  }
+}
+
+async function onHesloSubmit(e) {
+  e.preventDefault();
+  const err = $("#hesloError");
+  const nove = $("#hesloNove").value;
+  err.textContent = "";
+  if (nove.length < 8) { err.textContent = "Heslo musí mít alespoň 8 znaků."; return; }
+  if (nove !== $("#hesloZnovu").value) { err.textContent = "Hesla se neshodují."; return; }
+  const btn = $("#hesloSubmit");
+  btn.disabled = true;
+  btn.textContent = "Ukládám…";
+  try {
+    await fb.authMod.confirmPasswordReset(fb.auth, akceOdkaz.kod, nove);
+  } catch (ex) {
+    console.warn(ex);
+    err.textContent = ex.code === "auth/weak-password" ? "Heslo je příliš slabé, zvolte delší."
+      : ex.code === "auth/network-request-failed" ? "Chybí připojení k internetu."
+      : "Heslo se nepodařilo uložit – odkaz už možná neplatí. Požádejte o nový.";
+    btn.disabled = false;
+    btn.textContent = "Uložit heslo a přihlásit";
+    return;
+  }
+  // heslo uloženo → rovnou přihlásit
+  const email = $("#hesloEmail").value;
+  hesloStav = null;
+  hesloKonec();
+  $("#hesloForm").reset();
+  location.hash = "#";
+  route();
+  try {
+    if (fb.auth.currentUser) { setUser(null); await fb.authMod.signOut(fb.auth); }
+    await fb.authMod.signInWithEmailAndPassword(fb.auth, email, nove);
+    toast("✅ Heslo nastaveno, jste přihlášen.", 4000);
+  } catch (ex) {
+    console.warn(ex);
+    $("#loginEmail").value = email;
+    toast("✅ Heslo nastaveno. Přihlaste se novým heslem.", 4000);
+    route();
   }
 }
 
@@ -1285,8 +1375,8 @@ function exportPdCsv() {
 
 // ---------------------------------------------------------------------
 // POP – pravidelná odborná příprava: účast, historie, docházka
-//   zapisuje každý člen, historii vidí každý člen,
-//   mazat smí autor zápisu, správce a velitel jednotky
+//   zapisuje každý člen, historii vidí a mazat smí jen správce
+//   a velitel jednotky
 // ---------------------------------------------------------------------
 const POP_FRONTA_KEY = "jsdh_pop_fronta";
 let popZaznamy = [];
@@ -1296,11 +1386,12 @@ let popTab = "historie";
 let popRok = null;
 let popOdesilani = false;
 
-function popMuzeMazat(z) {
+// historii POP vidí (a mazat smí) jen správce a velitel jednotky
+function canSeePop() {
   const u = ucet();
-  if (!u) return false;
-  return z.zapsalUid === state.user.uid || u.role === "admin" || funkceOf(u).includes("velitel-jednotky");
+  return !!(u && (u.role === "admin" || funkceOf(u).includes("velitel-jednotky")));
 }
+function popMuzeMazat() { return canSeePop(); }
 
 function popFronta() {
   try { return JSON.parse(localStorage.getItem(POP_FRONTA_KEY)) || []; } catch { return []; }
@@ -1420,7 +1511,7 @@ async function onPopSubmit(e) {
   btn.disabled = false;
   const ceka = popFronta().some(x => x.id === z.id);
   toast(ceka ? `📥 POP uložen v telefonu, odešle se po připojení.` : `✅ Účast odeslána: ${tema} · přítomno ${ucast.length}`, 4000);
-  location.hash = "#pop";
+  location.hash = canSeePop() ? "#pop" : "#";
 }
 
 // ---- Načtení a zobrazení
@@ -1911,7 +2002,7 @@ async function onMemberAction(e) {
       await loadMembers();
     } else if (act === "reset" && e.type === "click") {
       await authMod.sendPasswordResetEmail(auth, m.email);
-      toast(`Odkaz na nastavení hesla odeslán na ${m.email}`);
+      toast(`Odkaz na nastavení hesla odeslán na ${m.email}. Ať se podívá i do Spamu.`, 5000);
     } else if (act === "remove" && e.type === "click") {
       const text = m.pending ? `Zrušit pozvánku pro ${m.jmeno || m.email}?` : `Odebrat přístup do aplikace pro ${m.jmeno || m.email}?`;
       if (!confirm(text)) return;
@@ -2302,6 +2393,11 @@ function bindEvents() {
   $("#btnBack").addEventListener("click", goBack);
   $("#btnLogout").addEventListener("click", onLogout);
   $("#loginForm").addEventListener("submit", onLogin);
+  $("#hesloForm").addEventListener("submit", onHesloSubmit);
+  $("#hesloUkaz").addEventListener("change", e => {
+    $("#hesloNove").type = $("#hesloZnovu").type = e.target.checked ? "text" : "password";
+  });
+  $("#btnHesloZpet").addEventListener("click", () => { hesloKonec(); location.hash = "#"; route(); });
   $("#btnReset").addEventListener("click", onResetPassword);
   $("#btnInstall").addEventListener("click", onInstall);
 
@@ -2342,6 +2438,11 @@ function bindEvents() {
   $("#memberSearch").addEventListener("input", e => renderMembers(e.target.value));
   $("#memberList").addEventListener("click", onMemberAction);
   $("#memberList").addEventListener("change", onMemberAction);
+}
+
+// Jiné akce z e-mailu (ověření adresy apod.) obslouží stránka Firebase
+if (akceOdkaz && akceOdkaz.mode !== "resetPassword") {
+  location.replace("https://" + firebaseConfig.authDomain + "/__/auth/action" + location.search);
 }
 
 function start() {

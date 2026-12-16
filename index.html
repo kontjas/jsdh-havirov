@@ -63,6 +63,28 @@
     </div>
   </section>
 
+  <!-- NOVÉ HESLO – sem vede odkaz z e-mailu (?mode=resetPassword&oobCode=…) -->
+  <section class="view" data-view="heslo">
+    <div class="login-card">
+      <img src="./icon-512.png" alt="Znak hasiči Havířov" class="login-logo">
+      <h2>Nastavení hesla</h2>
+      <p class="muted" id="hesloInfo">Ověřuji odkaz…</p>
+      <form id="hesloForm" novalidate hidden>
+        <input type="email" id="hesloEmail" autocomplete="username" readonly hidden>
+        <label>Nové heslo
+          <input type="password" id="hesloNove" autocomplete="new-password" minlength="8" required>
+        </label>
+        <label>Nové heslo znovu
+          <input type="password" id="hesloZnovu" autocomplete="new-password" minlength="8" required>
+        </label>
+        <label class="heslo-ukaz"><input type="checkbox" id="hesloUkaz"> Zobrazit heslo</label>
+        <p id="hesloError" class="form-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary" id="hesloSubmit">Uložit heslo a přihlásit</button>
+      </form>
+      <button type="button" class="btn-link" id="btnHesloZpet" hidden>Zpět na přihlášení</button>
+    </div>
+  </section>
+
   <!-- DOMŮ -->
   <section class="view" data-view="home">
     <div class="info-card">
