@@ -26,6 +26,10 @@
   <h1 id="title">JSDH Havířov</h1>
   <button id="btnLogout" class="icon-btn" aria-label="Odhlásit" title="Odhlásit" hidden>&#x23FB;</button>
 </header>
+<div class="nahled-bar" id="nahledBar" hidden>
+  <span id="nahledText"></span>
+  <button type="button" class="btn btn-small" id="btnNahledStop">Ukončit náhled</button>
+</div>
 
 <div id="offlineBar" class="bar bar-offline" hidden>Jste offline – zobrazuje se uložená verze</div>
 <div id="updateBar" class="bar bar-update" hidden>
@@ -81,7 +85,6 @@
       <a class="tile" href="#dzp"><span class="tile-ico">📘</span>DZP &amp; HK</a>
       <a class="tile" href="#kontakty"><span class="tile-ico">📞</span>KOPIS a kontakty</a>
       <a class="tile" href="#prodychani"><span class="tile-ico"><img class="tile-img" src="./dychaci-pristroj.svg" alt=""></span>Použití DP</a>
-      <a class="tile" href="#portall"><span class="tile-ico">🖥️</span>Port.all</a>
       <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
       <a class="tile tile-admin" href="#clenove" id="tileAdmin" hidden><span class="tile-ico">👥</span>Správa členů</a>
       <a class="tile tile-admin" href="#obsah" id="tileObsah" hidden><span class="tile-ico">🗂️</span>Správa obsahu</a>
@@ -265,10 +268,28 @@
     <div class="text-card admin-form">
       <h3>Obsah aplikace</h3>
       <p id="obsahInfo"></p>
-      <p class="muted small">Vozidla a vybavení, kontakty a odkazy se upravují v souboru JSON: stáhněte aktuální obsah, upravte ho a nahrajte zpět. Obsah je uložený ve Firebase a vidí ho jen přihlášení členové.</p>
+      <p class="muted small">Vozidla, vybavení a odkazy se upravují v souboru JSON: stáhněte aktuální obsah, upravte ho a nahrajte zpět. Obsah je uložený ve Firebase a vidí ho jen přihlášení členové.</p>
       <button type="button" class="btn" id="btnObsahExport">⬇️ Stáhnout obsah (JSON)</button>
       <label class="btn">⬆️ Nahrát obsah z JSON<input type="file" id="obsahFile" accept="application/json,.json" hidden></label>
       <p id="obsahError" class="form-error" role="alert"></p>
+    </div>
+
+    <div class="text-card admin-form">
+      <h3>Kontakty</h3>
+      <div class="list" id="kontaktAdminList"></div>
+      <form class="admin-form kontakt-form" id="kontaktForm" novalidate>
+        <label>Název
+          <input type="text" id="kNazev" maxlength="100" autocomplete="off" placeholder="např. 1. výjezd HS Havířov">
+        </label>
+        <label>Popis (nepovinné)
+          <input type="text" id="kPopis" maxlength="100" autocomplete="off" placeholder="např. PKA 127">
+        </label>
+        <label>Telefon
+          <input type="tel" id="kTel" maxlength="30" autocomplete="off" placeholder="např. 725 414 033">
+        </label>
+        <p id="kontaktError" class="form-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary">➕ Přidat kontakt</button>
+      </form>
     </div>
 
     <form class="text-card admin-form" id="hkForm" novalidate>
@@ -315,7 +336,7 @@
         <li>Klepněte na <strong>⋮</strong> vpravo nahoře.</li>
         <li>Zvolte <strong>Instalovat aplikaci</strong> / <strong>Přidat na plochu</strong>.</li>
       </ol>
-      <p class="muted small">Po instalaci funguje aplikace i bez signálu (vybavení vozidel, havarijní karty, směny). Mapy, Port.all a služby potřebují internet.</p>
+      <p class="muted small">Po instalaci funguje aplikace i bez signálu (vybavení vozidel, havarijní karty, směny). Mapy a služby potřebují internet.</p>
     </div>
   </section>
 

@@ -429,3 +429,16 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .pd-clen-souhrn.pd-stare .member-name, .pd-clen-souhrn.pd-stare .member-email { color: #ef5350; }
 .pd-pocet { font-size: 14px; font-weight: 800; color: var(--muted); white-space: nowrap; }
 @media (min-width: 900px) { .pd-clenove-info { grid-column: 1 / -1; } }
+
+/* ---------- NÁHLED JAKO ČLEN ---------- */
+.nahled-bar {
+  position: sticky; top: calc(56px + var(--safe-top)); z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 14px; background: #f5a623; color: #1a1a1a; font-weight: 700; font-size: 14px;
+}
+.nahled-bar .btn { background: #1a1a1a; color: #fff; box-shadow: none; flex: none; }
+.nahled-bar[hidden] { display: none; }
+.kontakt-btns { display: flex; gap: 6px; flex: none; }
+.kontakt-btns .btn { padding: 6px 11px; }
+.kontakt-btns .btn:disabled { opacity: .35; }
+.kontakt-form { margin: 6px 0 0; }

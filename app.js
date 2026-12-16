@@ -431,6 +431,7 @@ function openStatusEditor() {
 
 async function saveStatus(e) {
   e.preventDefault();
+  if (blokNahled()) return;
   const checked = $("#statusForm").querySelector("input[name=stav]:checked");
   const err = $("#statusError");
   err.textContent = "";
@@ -565,7 +566,7 @@ function renderHK(query = "") {
 function renderContacts() {
   emptyState("#contactEmpty", obsah.kontakty.length, "Kontakty zatím nejsou nahrané.");
   $("#contactList").innerHTML = obsah.kontakty.map(k => `
-    <a class="row" href="tel:${escapeHtml(k.tel)}">
+    <a class="row" href="tel:${escapeHtml(String(k.tel).replace(/[^0-9+]/g, ""))}">
       <span class="row-ico">📞</span>
       <span>${escapeHtml(k.nazev)}<small>${escapeHtml(k.popis ? k.popis + " · " : "")}${escapeHtml(k.tel)}</small></span>
       <span class="badge">Volat</span>
@@ -672,6 +673,7 @@ function cachedMember() {
 }
 
 function setUser(u) {
+  if (!u && nahled) stopNahled(null);
   state.user = u;
   if (u) localStorage.setItem(MEMBER_KEY, JSON.stringify(u));
   else localStorage.removeItem(MEMBER_KEY);
@@ -682,7 +684,7 @@ function setUser(u) {
 }
 
 function setUserInfo() {
-  const u = state.user;
+  const u = ucet();
   if (!u) { $("#userInfo").textContent = ""; return; }
   const f = funkceNazvy(funkceOf(u));
   $("#userInfo").textContent = `Přihlášen: ${u.jmeno || u.email}${f.length ? " · " + f.join(", ") : ""}`;
@@ -906,7 +908,8 @@ function currentRouteKey() {
 }
 
 function canSeeProdychani() {
-  return !!(state.user && funkceOf(state.user).some(f => PD_PREHLED.includes(f)));
+  const u = ucet();
+  return !!(u && funkceOf(u).some(f => PD_PREHLED.includes(f)));
 }
 
 function localDateTimeValue(d = new Date()) {
@@ -1032,6 +1035,7 @@ function noveId() {
 
 async function onPdSubmit(e) {
   e.preventDefault();
+  if (blokNahled()) return;
   const err = $("#pdError");
   err.textContent = "";
   const typEl = $("#pdForm input[name=pdTyp]:checked");
@@ -1223,7 +1227,7 @@ function renderPdClenoveSouhrn(q, chyba) {
           <div>
             <div class="member-name">${escapeHtml(c.jmeno)}</div>
             <div class="member-email">${c.posl
-              ? `Naposledy ${fmtDatumCas(c.posl.cas)} · ${escapeHtml(PD_TYPY[c.posl.typ] || "")} · před ${dni} ${dni === 1 ? "dnem" : "dny"}`
+              ? `Naposledy ${fmtDatumCas(c.posl.cas)} · ${escapeHtml(PD_TYPY[c.posl.typ] || "")} · ${dni === 0 ? "dnes" : dni === 1 ? "včera" : `před ${dni} dny`}`
               : "Zatím nepoužil"}</div>
           </div>
           <span class="pd-pocet" title="Počet zápisů">${c.pocet}×</span>
@@ -1235,6 +1239,7 @@ function renderPdClenoveSouhrn(q, chyba) {
 async function onPdAction(e) {
   const el = e.target.closest("[data-pd-act]");
   if (!el) return;
+  if (blokNahled()) return;
   const z = pdZaznamy.find(x => x.id === el.closest("[data-pd-id]").dataset.pdId);
   if (!z) return;
   const { fsMod, db } = fb;
@@ -1275,7 +1280,46 @@ function exportPdCsv() {
 // Správa členů (jen admin)
 // ---------------------------------------------------------------------
 function isAdmin() {
-  return !!(state.user && state.user.role === "admin" && fb);
+  const u = ucet();
+  return !!(u && u.role === "admin" && fb);
+}
+
+// ---- Náhled jako člen (jen správce): aplikace se chová podle funkcí vybraného člena
+let nahled = null;
+
+function ucet() {
+  return state.user && nahled ? { ...state.user, ...nahled } : state.user;
+}
+
+function blokNahled() {
+  if (!nahled) return false;
+  toast("V náhledu nelze nic ukládat. Ukončete náhled nahoře.", 3500);
+  return true;
+}
+
+function startNahled(m) {
+  nahled = { jmeno: m.jmeno || m.email || "", role: m.role === "admin" ? "admin" : "member", funkce: funkceOf(m) };
+  const f = funkceNazvy(nahled.funkce);
+  $("#nahledText").textContent = `👁 Náhled jako ${nahled.jmeno}${f.length ? " · " + f.join(", ") : " · bez funkce"}`;
+  $("#nahledBar").hidden = false;
+  document.body.classList.add("v-nahledu");
+  setUserInfo();
+  unsubscribePd();
+  if (location.hash && location.hash !== "#") location.hash = "#";
+  else route();
+}
+
+function stopNahled(goto = "#clenove") {
+  if (!nahled) return;
+  nahled = null;
+  $("#nahledBar").hidden = true;
+  document.body.classList.remove("v-nahledu");
+  setUserInfo();
+  unsubscribePd();
+  if (goto !== null) {
+    if (location.hash !== goto) location.hash = goto;
+    else route();
+  }
 }
 
 // Funkce členů – člen jich může mít více. "Správce" zároveň dává práva admina
@@ -1391,6 +1435,7 @@ function renderMembers(query = "") {
         <div class="funkce-badges">${funkceBadges(funkce)}</div>
         <div class="member-actions">
           <button class="btn" data-act="edit" type="button">✏️ Upravit</button>
+          ${me ? "" : `<button class="btn" data-act="nahled" type="button">👁 Náhled jako</button>`}
           ${!me && m.email ? `<button class="btn" data-act="reset" type="button">✉️ Poslat odkaz na heslo</button>` : ""}
           ${me ? "" : `<button class="btn btn-danger" data-act="remove" type="button">${m.pending ? "Zrušit pozvánku" : "Odebrat přístup"}</button>`}
         </div>
@@ -1492,6 +1537,10 @@ async function onMemberAction(e) {
   const inviteRef = m.email ? fsMod.doc(db, "pozvanky", m.email.toLowerCase()) : null;
 
   try {
+    if (act === "nahled" && e.type === "click") {
+      startNahled(m);
+      return;
+    }
     if (act === "edit" && e.type === "click") {
       $(".member-edit", card).hidden = false;
       el.hidden = true;
@@ -1580,6 +1629,71 @@ function renderObsahAdmin() {
       </div>
     </div>`).join("");
   $("#hkAdminEmpty").hidden = o.havarijniKarty.length > 0;
+  renderKontaktyAdmin();
+}
+
+// ---- Kontakty (správce)
+function renderKontaktyAdmin() {
+  const k = obsah.kontakty;
+  $("#kontaktAdminList").innerHTML = k.length ? k.map((c, i) => `
+    <div class="member kontakt-admin" data-i="${i}">
+      <div class="member-head">
+        <div>
+          <div class="member-name">${escapeHtml(c.nazev)}</div>
+          <div class="member-email">${escapeHtml(c.popis ? c.popis + " · " : "")}${escapeHtml(c.tel)}</div>
+        </div>
+        <div class="kontakt-btns">
+          <button class="btn btn-small" data-k="nahoru" type="button" aria-label="Posunout nahoru"${i === 0 ? " disabled" : ""}>↑</button>
+          <button class="btn btn-small" data-k="dolu" type="button" aria-label="Posunout dolů"${i === k.length - 1 ? " disabled" : ""}>↓</button>
+          <button class="btn btn-small btn-danger" data-k="smazat" type="button" aria-label="Smazat">✕</button>
+        </div>
+      </div>
+    </div>`).join("") : `<p class="muted small">Žádné kontakty.</p>`;
+}
+
+async function ulozKontakty(kontakty, zprava) {
+  try {
+    await ulozObsah({ kontakty });
+    toast(zprava);
+    return true;
+  } catch (ex) {
+    console.error(ex);
+    toast("Uložení se nezdařilo: " + (ex.code || ex.message), 4000);
+    return false;
+  }
+}
+
+async function onKontaktAdd(e) {
+  e.preventDefault();
+  const err = $("#kontaktError");
+  err.textContent = "";
+  const nazev = $("#kNazev").value.trim();
+  const popis = $("#kPopis").value.trim();
+  const tel = $("#kTel").value.trim().replace(/\s+/g, " ");
+  if (!nazev) { err.textContent = "Vyplňte název."; return; }
+  if (!/^\+?[0-9 ]{3,20}$/.test(tel)) { err.textContent = "Telefon smí obsahovat jen číslice, mezery a + na začátku."; return; }
+  if (await ulozKontakty([...obsah.kontakty, { nazev, popis, tel }], `Kontakt přidán: ${nazev}`)) {
+    $("#kontaktForm").reset();
+  }
+}
+
+async function onKontaktAction(e) {
+  const b = e.target.closest("[data-k]");
+  if (!b) return;
+  const i = Number(b.closest("[data-i]").dataset.i);
+  const k = [...obsah.kontakty];
+  const c = k[i];
+  if (!c) return;
+  if (b.dataset.k === "smazat") {
+    if (!confirm(`Smazat kontakt „${c.nazev}“ (${c.tel})?`)) return;
+    k.splice(i, 1);
+    await ulozKontakty(k, "Kontakt smazán.");
+  } else {
+    const j = b.dataset.k === "nahoru" ? i - 1 : i + 1;
+    if (j < 0 || j >= k.length) return;
+    [k[i], k[j]] = [k[j], k[i]];
+    await ulozKontakty(k, "Pořadí uloženo.");
+  }
 }
 
 function exportObsah() {
@@ -1812,6 +1926,9 @@ function bindEvents() {
   window.addEventListener("online", flushPdFronta);
 
   $("#pdForm").addEventListener("submit", onPdSubmit);
+  $("#kontaktForm").addEventListener("submit", onKontaktAdd);
+  $("#btnNahledStop").addEventListener("click", () => stopNahled());
+  $("#kontaktAdminList").addEventListener("click", onKontaktAction);
   $("#pdClenove").addEventListener("change", onPdClenChange);
   $("#pdList").addEventListener("click", onPdAction);
   $("#pdSearch").addEventListener("input", () => renderPd());
