@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>JSDH Havířov</title>
+<meta name="description" content="Aplikace pro členy JSDH Havířov">
+
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#b71c1c">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JSDH Havířov">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<!-- HLAVIČKA -->
+<header class="topbar">
+  <button id="btnBack" class="icon-btn" aria-label="Zpět" hidden>&#8592;</button>
+  <img src="./icon-192.png" alt="" class="topbar-logo" id="topLogo">
+  <h1 id="title">JSDH Havířov</h1>
+  <button id="btnLogout" class="icon-btn" aria-label="Odhlásit" title="Odhlásit" hidden>&#x23FB;</button>
+</header>
+
+<div id="offlineBar" class="bar bar-offline" hidden>Jste offline – zobrazuje se uložená verze</div>
+<div id="updateBar" class="bar bar-update" hidden>
+  Je dostupná nová verze aplikace. <button id="btnUpdate">Aktualizovat</button>
+</div>
+
+<main id="app">
+
+  <!-- NAČÍTÁNÍ -->
+  <section class="view" data-view="loading">
+    <div class="center-box"><div class="spinner"></div><p>Načítání…</p></div>
+  </section>
+
+  <!-- PŘIHLÁŠENÍ -->
+  <section class="view" data-view="login">
+    <div class="login-card">
+      <img src="./icon-512.png" alt="Znak hasiči Havířov" class="login-logo">
+      <h2>Přihlášení člena</h2>
+      <form id="loginForm" novalidate>
+        <label>E-mail
+          <input type="email" id="loginEmail" autocomplete="username" required>
+        </label>
+        <label>Heslo
+          <input type="password" id="loginPassword" autocomplete="current-password" required>
+        </label>
+        <p id="loginError" class="form-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary" id="loginSubmit">Přihlásit</button>
+      </form>
+      <button type="button" class="btn-link" id="btnReset">Zapomenuté heslo</button>
+      <p class="muted small">Přístup pouze pro členy JSDH Havířov.<br>Účet zakládá správce jednotky.</p>
+    </div>
+  </section>
+
+  <!-- DOMŮ -->
+  <section class="view" data-view="home">
+    <div class="info-card">
+      <div class="info-time" id="infoTime">--:--:--</div>
+      <div class="info-date" id="infoDate"></div>
+      <div class="info-shift">
+        <span>Dnes slouží</span>
+        <strong id="infoShift">Směna –</strong>
+      </div>
+      <div class="info-next" id="infoNext"></div>
+    </div>
+
+    <a class="fleet" href="#vozidla" id="fleetStatus" hidden></a>
+
+    <nav class="grid">
+      <a class="tile" href="#vozidla"><span class="tile-ico">🚒</span>Vozidla</a>
+      <a class="tile" data-ext="sluzby" href="#"><span class="tile-ico">📅</span>Služby</a>
+      <a class="tile" href="#mapa"><span class="tile-ico">🗺️</span>Mapové podklady</a>
+      <a class="tile" data-ext="mapaHZS" href="#"><span class="tile-ico">📍</span>Mapa HZS</a>
+      <a class="tile" href="#dzp"><span class="tile-ico">📘</span>DZP &amp; HK</a>
+      <a class="tile" href="#kontakty"><span class="tile-ico">📞</span>KOPIS a kontakty</a>
+      <a class="tile" href="#portall"><span class="tile-ico">🖥️</span>Port.all</a>
+      <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
+      <a class="tile tile-admin" href="#clenove" id="tileAdmin" hidden><span class="tile-ico">👥</span>Správa členů</a>
+      <a class="tile tile-admin" href="#obsah" id="tileObsah" hidden><span class="tile-ico">🗂️</span>Správa obsahu</a>
+    </nav>
+    <p class="footer-note" id="userInfo"></p>
+  </section>
+
+  <!-- VOZIDLA -->
+  <section class="view" data-view="vozidla">
+    <div class="list" id="vehicleList"></div>
+    <p class="empty" id="vehicleListEmpty" hidden></p>
+  </section>
+
+  <!-- DETAIL VOZIDLA -->
+  <section class="view" data-view="vozidlo">
+    <div class="status-card" id="statusCard" hidden>
+      <div class="status-view">
+        <div class="status-main">
+          <span class="dot" id="statusDot"></span>
+          <div>
+            <div class="status-label" id="statusLabel"></div>
+            <div class="status-note" id="statusNote"></div>
+            <div class="status-meta" id="statusMeta"></div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-small" id="btnStatusEdit">Změnit stav</button>
+      </div>
+      <form class="status-edit" id="statusForm" hidden>
+        <div class="status-options">
+          <label class="status-opt"><input type="radio" name="stav" value="pohotovost"><span class="dot dot-pohotovost"></span>V pohotovosti</label>
+          <label class="status-opt"><input type="radio" name="stav" value="omezeni"><span class="dot dot-omezeni"></span>Omezení provozu</label>
+          <label class="status-opt"><input type="radio" name="stav" value="mimo"><span class="dot dot-mimo"></span>Mimo provoz</label>
+        </div>
+        <label class="status-note-label" id="statusNoteWrap" hidden>
+          <span id="statusNoteTitle">Co je s vozidlem?</span>
+          <textarea id="statusNoteInput" rows="3" maxlength="500" placeholder="např. nefunkční čerpadlo, chybí motorová pila…"></textarea>
+        </label>
+        <p class="form-error" id="statusError"></p>
+        <div class="status-buttons">
+          <button type="button" class="btn" id="btnStatusCancel">Zrušit</button>
+          <button type="submit" class="btn btn-primary" id="btnStatusSave">Uložit stav</button>
+        </div>
+      </form>
+    </div>
+    <div class="search-wrap">
+      <input type="search" class="search" id="vehicleSearch" placeholder="🔍 Hledat vybavení…" autocomplete="off">
+    </div>
+    <div class="quick" id="vehicleParams"></div>
+    <div class="sections-actions">
+      <button class="btn-link" id="btnExpandAll">Rozbalit vše</button>
+      <button class="btn-link" id="btnCollapseAll">Sbalit vše</button>
+    </div>
+    <div id="vehicleSections"></div>
+    <p class="empty" id="vehicleEmpty" hidden></p>
+  </section>
+
+  <!-- MAPOVÉ PODKLADY -->
+  <section class="view view-frame" data-view="mapa">
+    <div class="frame-actions">
+      <a class="btn btn-small" data-ext="mapovePodkladyOtevrit" href="#">Otevřít v Google Mapách ↗</a>
+    </div>
+    <iframe data-src-key="mapovePodklady" title="Mapové podklady" loading="lazy" allowfullscreen></iframe>
+  </section>
+
+  <!-- DZP & HK -->
+  <section class="view" data-view="dzp">
+    <div class="list">
+      <a class="row" data-ext="dzp" href="#"><span class="row-ico">📘</span><span>Dokumentace zdolávání požárů<small>Google Disk</small></span><span class="row-arrow">↗</span></a>
+      <a class="row" href="#hk"><span class="row-ico">📄</span><span>Havarijní karty<small id="hkCount"></small></span><span class="row-arrow">›</span></a>
+    </div>
+  </section>
+
+  <!-- HAVARIJNÍ KARTY -->
+  <section class="view" data-view="hk">
+    <div class="search-wrap">
+      <input type="search" class="search" id="hkSearch" placeholder="🔍 Hledat kartu (název, kód)…" autocomplete="off">
+    </div>
+    <div class="list" id="hkList"></div>
+    <p class="empty" id="hkEmpty" hidden>Nic nenalezeno.</p>
+  </section>
+
+  <!-- HAVARIJNÍ KARTA (PDF z Firebase, zobrazené v aplikaci) -->
+  <section class="view" data-view="karta">
+    <div class="frame-actions">
+      <button type="button" class="btn btn-small" id="btnPdfOpen" hidden>Otevřít samostatně ↗</button>
+    </div>
+    <div class="pdf-pages" id="pdfPages"></div>
+    <p class="empty" id="pdfMsg" hidden></p>
+  </section>
+
+  <!-- KONTAKTY -->
+  <section class="view" data-view="kontakty">
+    <div class="list" id="contactList"></div>
+    <p class="empty" id="contactEmpty" hidden></p>
+  </section>
+
+  <!-- PORT.ALL -->
+  <section class="view view-frame" data-view="portall">
+    <div class="frame-actions">
+      <a class="btn btn-small" data-ext="portAll" href="#">Otevřít v prohlížeči ↗</a>
+    </div>
+    <iframe data-src-key="portAll" title="Port.all" loading="lazy"></iframe>
+  </section>
+
+  <!-- SPRÁVA ČLENŮ (jen admin) -->
+  <section class="view" data-view="clenove">
+    <form class="text-card admin-form" id="memberForm" novalidate>
+      <h3>Přidat člena</h3>
+      <label>E-mail
+        <input type="email" id="mEmail" required autocomplete="off">
+      </label>
+      <label>Jméno a příjmení
+        <input type="text" id="mName" autocomplete="off">
+      </label>
+      <label>Role
+        <select id="mRole">
+          <option value="member">Člen</option>
+          <option value="admin">Správce (admin)</option>
+        </select>
+      </label>
+      <p id="memberError" class="form-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="memberSubmit">➕ Přidat člena</button>
+      <p class="muted small">Účet se založí s náhodným heslem, které nikdo nezná. Člen dostane e-mail s odkazem, kde si nastaví vlastní heslo.</p>
+    </form>
+
+    <h3 class="list-title">Členové <span id="memberCount" class="muted"></span></h3>
+    <div class="search-wrap">
+      <input type="search" class="search" id="memberSearch" placeholder="🔍 Hledat člena…" autocomplete="off">
+    </div>
+    <div class="list" id="memberList"></div>
+    <p class="empty" id="memberEmpty" hidden>Žádní členové.</p>
+  </section>
+
+  <!-- SPRÁVA OBSAHU (jen admin) -->
+  <section class="view" data-view="obsah">
+    <div class="text-card admin-form">
+      <h3>Obsah aplikace</h3>
+      <p id="obsahInfo"></p>
+      <p class="muted small">Vozidla a vybavení, kontakty a odkazy se upravují v souboru JSON: stáhněte aktuální obsah, upravte ho a nahrajte zpět. Obsah je uložený ve Firebase a vidí ho jen přihlášení členové.</p>
+      <button type="button" class="btn" id="btnObsahExport">⬇️ Stáhnout obsah (JSON)</button>
+      <label class="btn">⬆️ Nahrát obsah z JSON<input type="file" id="obsahFile" accept="application/json,.json" hidden></label>
+      <p id="obsahError" class="form-error" role="alert"></p>
+    </div>
+
+    <form class="text-card admin-form" id="hkForm" novalidate>
+      <h3>Přidat / upravit havarijní kartu</h3>
+      <label>Název
+        <input type="text" id="hkNazev" autocomplete="off" placeholder="např. Zimní stadion Havířov">
+      </label>
+      <label>Kód
+        <input type="text" id="hkKod" autocomplete="off" placeholder="např. ZSHA">
+      </label>
+      <label>PDF soubor
+        <input type="file" id="hkFile" accept="application/pdf,.pdf">
+      </label>
+      <p id="hkFormError" class="form-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="hkSubmit">➕ Uložit kartu</button>
+      <p class="muted small">Při stejném kódu se karta přepíše. Bez PDF se změní jen název.</p>
+      <label class="btn">⬆️ Nahrát více PDF najednou<input type="file" id="hkBulkFiles" accept="application/pdf,.pdf" multiple hidden></label>
+      <p class="muted small" id="hkBulkMsg">Soubory se přiřadí ke kartám podle názvu (např. HK_ZSHA.pdf).</p>
+    </form>
+
+    <h3 class="list-title">Havarijní karty</h3>
+    <div class="list" id="hkAdminList"></div>
+    <p class="empty" id="hkAdminEmpty" hidden>Žádné karty.</p>
+  </section>
+
+  <!-- INSTALACE -->
+  <section class="view" data-view="instalace">
+    <div class="text-card">
+      <div id="installReady" hidden>
+        <p>Aplikaci můžete nainstalovat na plochu jedním klepnutím:</p>
+        <button class="btn btn-primary" id="btnInstall">📲 Nainstalovat JSDH Havířov</button>
+      </div>
+      <div id="installDone" hidden>
+        <p>✅ Aplikace už běží jako nainstalovaná.</p>
+      </div>
+      <h3>iPhone / iPad (Safari)</h3>
+      <ol>
+        <li>Otevřete tuto stránku v <strong>Safari</strong>.</li>
+        <li>Klepněte na <strong>Sdílet</strong> (čtvereček se šipkou).</li>
+        <li>Zvolte <strong>Přidat na plochu</strong> a potvrďte.</li>
+      </ol>
+      <h3>Android (Chrome)</h3>
+      <ol>
+        <li>Klepněte na <strong>⋮</strong> vpravo nahoře.</li>
+        <li>Zvolte <strong>Instalovat aplikaci</strong> / <strong>Přidat na plochu</strong>.</li>
+      </ol>
+      <p class="muted small">Po instalaci funguje aplikace i bez signálu (vybavení vozidel, havarijní karty, směny). Mapy, Port.all a služby potřebují internet.</p>
+    </div>
+  </section>
+
+</main>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="./data.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

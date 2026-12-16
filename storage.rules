@@ -1,0 +1,32 @@
+rules_version = '2';
+
+// Pravidla Firebase Storage – havarijní karty (PDF)
+// Vložte do Firebase konzole: Storage → Rules → Publish.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Člen = přihlášený uživatel s profilem v kolekci users (Firestore)
+    function isMember() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isMember()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /havarijni-karty/{soubor} {
+      allow read: if isMember();
+      allow create, update: if isAdmin()
+        && request.resource.size < 20 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow delete: if isAdmin();
+    }
+
+    // Vše ostatní je zakázáno.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

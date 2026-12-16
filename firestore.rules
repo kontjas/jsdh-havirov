@@ -1,0 +1,81 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Je přihlášený uživatel správce (role "admin")?
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Je přihlášený uživatel člen (má profil)?
+    function isMember() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function validRole() {
+      return request.resource.data.role in ['member', 'admin'];
+    }
+
+    // Pozvánka pro daný e-mail (založil ji správce)?
+    function invitedWithRole() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/pozvanky/$(request.auth.token.email.lower()))
+        && request.resource.data.role ==
+           get(/databases/$(database)/documents/pozvanky/$(request.auth.token.email.lower())).data.role;
+    }
+
+    match /users/{userId} {
+      // Člen čte jen svůj profil, správce čte všechny.
+      allow read: if request.auth != null
+                  && (request.auth.uid == userId || isAdmin());
+
+      // Profil zakládá správce, nebo si ho člen založí sám z pozvánky.
+      allow create: if (isAdmin() && validRole())
+                    || (request.auth != null && request.auth.uid == userId && invitedWithRole());
+
+      // Upravovat profily může jen správce.
+      allow update: if isAdmin() && validRole();
+
+      // Správce může odebrat přístup komukoli kromě sebe.
+      allow delete: if isAdmin() && request.auth.uid != userId;
+    }
+
+    match /pozvanky/{email} {
+      // Pozvánku čte správce a ten, komu patří.
+      allow read: if isAdmin()
+                  || (request.auth != null && request.auth.token.email != null
+                      && request.auth.token.email.lower() == email);
+      allow write: if isAdmin() && (request.method == 'delete' || validRole());
+    }
+
+    // Obsah aplikace (vozidla, vybavení, kontakty, odkazy, seznam karet).
+    // Čte jen člen, mění jen správce.
+    match /obsah/{docId} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
+    // Stav techniky – vidí a mění každý člen, záznam nese kdo a kdy.
+    match /vozidla/{vozidloId} {
+      allow read: if isMember();
+      allow create, update: if isMember()
+        && request.resource.data.stav in ['pohotovost', 'omezeni', 'mimo']
+        && request.resource.data.poznamka is string
+        && request.resource.data.poznamka.size() <= 500
+        && (request.resource.data.stav != 'omezeni' || request.resource.data.poznamka.size() > 0)
+        && request.resource.data.zmenil == request.auth.token.email
+        && request.resource.data.zmeneno == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // Vše ostatní je zakázáno.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
