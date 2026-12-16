@@ -870,6 +870,7 @@ function subscribeAdresar() {
     adresar = d && Array.isArray(d.seznam) ? d.seznam.filter(x => x && x.jmeno) : [];
     localStorage.setItem(ADRESAR_KEY, JSON.stringify(adresar));
     if (currentRouteKey() === "prodychani") renderPdClenove();
+    if (currentRouteKey() === "prodychani-prehled") renderPd();
   }, err => console.warn("Adresář nelze načíst:", err));
 }
 
@@ -1106,7 +1107,7 @@ function pdFromDoc(d) {
 function subscribePd() {
   if (pdUnsub || !fb || !canSeeProdychani()) return;
   const { fsMod, db } = fb;
-  const q = fsMod.query(fsMod.collection(db, "prodychani"), fsMod.orderBy("cas", "desc"), fsMod.limit(500));
+  const q = fsMod.query(fsMod.collection(db, "prodychani"), fsMod.orderBy("cas", "desc"), fsMod.limit(2000));
   pdUnsub = fsMod.onSnapshot(q, snap => {
     pdZaznamy = snap.docs.map(pdFromDoc);
     pdNacteno = true;
@@ -1151,13 +1152,20 @@ function renderPd(chyba) {
     ${radek("Láhve", "lahev")}${radek("Masky", "maska")}${radek("Nosiče", "nosic")}`;
 
   const q = fold($("#pdSearch").value.trim());
-  const list = (pdFiltr === "vse" ? pdZaznamy : nevyr).filter(z => {
+  if (pdFiltr === "clenove") { renderPdClenoveSouhrn(q, chyba); return; }
+  const zdroj = pdFiltr === "vse" ? pdZaznamy
+    : pdFiltr === "vyrizene" ? pdZaznamy.filter(z => z.vyrizeno)
+    : nevyr;
+  const list = zdroj.filter(z => {
     if (!q) return true;
     return fold(`${PD_TYPY[z.typ] || ""} ${z.kdo} ${z.poznamka} ${z.zapsalJmeno} lahev ${z.lahev} maska ${z.maska} nosic ${z.nosic}`).includes(q);
   });
 
   $("#pdEmpty").hidden = list.length > 0;
-  $("#pdEmpty").textContent = chyba || (pdFiltr === "vse" ? "Zatím žádné zápisy." : "Vše je vyřízeno. 👍");
+  $("#pdEmpty").textContent = chyba || (q ? "Nic nenalezeno."
+    : pdFiltr === "vse" ? "Zatím žádné zápisy."
+    : pdFiltr === "vyrizene" ? "Zatím nic vyřízeno."
+    : "Vše je vyřízeno. 👍");
   $("#pdList").innerHTML = list.map(z => `
     <div class="member pd-zaznam${z.vyrizeno ? " pd-vyrizeno" : ""}" data-pd-id="${escapeHtml(z.id)}">
       <div class="pd-head">
@@ -1183,6 +1191,47 @@ function renderPd(chyba) {
     </div>`).join("");
 }
 
+// Přehled členů: kdy kdo naposledy použil DP; déle než 3 měsíce (nebo nikdy) = červeně
+function renderPdClenoveSouhrn(q, chyba) {
+  const hranice = new Date();
+  hranice.setMonth(hranice.getMonth() - 3);
+  const den = 24 * 60 * 60 * 1000;
+
+  const lide = adresar.map(c => {
+    const jm = fold(c.jmeno);
+    const jeho = pdZaznamy.filter(z => z.cas && (z.kdoId ? z.kdoId === c.id : fold(z.kdo) === jm));
+    const posl = jeho.reduce((a, z) => (!a || z.cas > a.cas ? z : a), null);
+    return { ...c, posl, pocet: jeho.length, stare: !posl || posl.cas < hranice.getTime() };
+  });
+  // nikdy → nejdéle bez použití → nedávno
+  lide.sort((a, b) => (a.posl ? a.posl.cas : -Infinity) - (b.posl ? b.posl.cas : -Infinity) || a.jmeno.localeCompare(b.jmeno, "cs"));
+
+  const list = lide.filter(c => !q || fold(c.jmeno).includes(q));
+  const pocetStarych = lide.filter(c => c.stare).length;
+
+  $("#pdEmpty").hidden = list.length > 0;
+  $("#pdEmpty").textContent = chyba || (q ? "Nic nenalezeno." : "Seznam členů se načítá…");
+  $("#pdList").innerHTML = (q ? "" : `
+    <p class="pd-clenove-info ${pocetStarych ? "pd-stare-text" : "muted"}">${pocetStarych
+      ? `⚠️ ${pocetStarych} z ${lide.length} členů nepoužili DP déle než 3 měsíce.`
+      : `✅ Všichni členové použili DP v posledních 3 měsících.`}</p>`) +
+    list.map(c => {
+      const dni = c.posl ? Math.floor((Date.now() - c.posl.cas) / den) : null;
+      return `
+      <div class="member pd-clen-souhrn${c.stare ? " pd-stare" : ""}">
+        <div class="pd-head">
+          <div>
+            <div class="member-name">${escapeHtml(c.jmeno)}</div>
+            <div class="member-email">${c.posl
+              ? `Naposledy ${fmtDatumCas(c.posl.cas)} · ${escapeHtml(PD_TYPY[c.posl.typ] || "")} · před ${dni} ${dni === 1 ? "dnem" : "dny"}`
+              : "Zatím nepoužil"}</div>
+          </div>
+          <span class="pd-pocet" title="Počet zápisů">${c.pocet}×</span>
+        </div>
+      </div>`;
+    }).join("");
+}
+
 async function onPdAction(e) {
   const el = e.target.closest("[data-pd-act]");
   if (!el) return;
@@ -1194,7 +1243,7 @@ async function onPdAction(e) {
   try {
     if (el.dataset.pdAct === "vyridit") {
       await fsMod.updateDoc(ref, { vyrizeno: true, vyrizenoKdo: state.user.jmeno || state.user.email, vyrizenoKdy: fsMod.serverTimestamp() });
-      toast("Označeno jako vyřízené.");
+      toast("✔ Přesunuto do Vyřízených.");
     } else if (el.dataset.pdAct === "vratit") {
       await fsMod.updateDoc(ref, { vyrizeno: false, vyrizenoKdo: fsMod.deleteField(), vyrizenoKdy: fsMod.deleteField() });
     } else if (el.dataset.pdAct === "smazat") {

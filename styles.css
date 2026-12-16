@@ -423,3 +423,9 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .admin-form .pd-sel select { font-size: 17px; font-weight: 700; padding: 9px 6px; text-align: center; }
 .member-edit.admin-form { margin-bottom: 0; }
 .tile-img { width: 1.6em; height: 1.6em; display: block; margin: -0.15em 0; }
+.pd-clenove-info { margin: 0 0 4px; font-weight: 600; font-size: 14px; }
+.pd-stare-text { color: #e53935; }
+.pd-clen-souhrn.pd-stare { border-left: 5px solid #e53935; }
+.pd-clen-souhrn.pd-stare .member-name, .pd-clen-souhrn.pd-stare .member-email { color: #ef5350; }
+.pd-pocet { font-size: 14px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+@media (min-width: 900px) { .pd-clenove-info { grid-column: 1 / -1; } }
