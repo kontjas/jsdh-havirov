@@ -586,6 +586,8 @@ const ROUTES = {
   kontakty:  { title: "KOPIS a kontakty", parent: "" },
   portall:   { title: "Port.all",         parent: "" },
   instalace: { title: "Instalace",        parent: "" },
+  prodychani: { title: "Prodýchání",      parent: "" },
+  "prodychani-prehled": { title: "Přehled prodýchání", parent: "#prodychani", prodychani: true },
   clenove:   { title: "Správa členů",     parent: "", admin: true },
   obsah:     { title: "Správa obsahu",    parent: "", admin: true }
 };
@@ -618,6 +620,7 @@ function route() {
   const [name, arg] = location.hash.replace(/^#/, "").split("/");
   let key = ROUTES[name] ? name : "home";
   if (ROUTES[key].admin && !isAdmin()) key = "home";
+  if (ROUTES[key].prodychani && !canSeeProdychani()) key = "prodychani";
   $("#tileAdmin").hidden = !isAdmin();
   $("#tileObsah").hidden = !isAdmin();
   const r = ROUTES[key];
@@ -632,6 +635,9 @@ function route() {
   if (key === "hk") { $("#hkSearch").value = ""; renderHK(""); }
   if (key === "karta") renderKarta(decodeURIComponent(arg || ""));
   if (key === "instalace") updateInstallView();
+  if (key === "prodychani") prepPdForm();
+  if (key === "prodychani-prehled") { subscribePd(); renderPd(); }
+  else unsubscribePd();
   if (key === "clenove") loadMembers();
   if (key === "obsah") renderObsahAdmin();
 
@@ -670,8 +676,8 @@ function setUser(u) {
   if (u) localStorage.setItem(MEMBER_KEY, JSON.stringify(u));
   else localStorage.removeItem(MEMBER_KEY);
   setUserInfo();
-  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); }
-  else { unsubscribeStatuses(); unsubscribeObsah(); }
+  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); }
+  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribeAdresar(); }
   renderObsah();
 }
 
@@ -834,6 +840,389 @@ async function onLogout() {
 }
 
 // ---------------------------------------------------------------------
+// Prodýchání – zápis použití dýchací techniky
+//   zapisuje každý člen, přehled vidí jen PD_PREHLED funkce
+// ---------------------------------------------------------------------
+const PD_POCTY = { lahev: 18, maska: 10, nosic: 6 };
+const PD_PREHLED = ["technik-chemicke", "velitel-jednotky"];
+const PD_TYPY = { zasah: "Zásah", vycvik: "Výcvik" };
+const PD_FRONTA_KEY = "jsdh_prodychani_fronta";
+const ADRESAR_KEY = "jsdh_adresar";
+let pdZaznamy = [];
+let pdNacteno = false;
+let pdUnsub = null;
+let pdFiltr = "nevyrizene";
+let pdOdesilani = false;
+
+// ---- Adresář: jména registrovaných členů (bez e-mailů a rolí), čte každý člen
+let adresar = loadCachedAdresar();
+let adresarUnsub = null;
+
+function loadCachedAdresar() {
+  try { return JSON.parse(localStorage.getItem(ADRESAR_KEY)) || []; } catch { return []; }
+}
+
+function subscribeAdresar() {
+  if (adresarUnsub || !fb || !state.user) return;
+  const { fsMod, db } = fb;
+  adresarUnsub = fsMod.onSnapshot(fsMod.doc(db, "adresar", "clenove"), snap => {
+    const d = snap.exists() ? snap.data() : null;
+    adresar = d && Array.isArray(d.seznam) ? d.seznam.filter(x => x && x.jmeno) : [];
+    localStorage.setItem(ADRESAR_KEY, JSON.stringify(adresar));
+    if (currentRouteKey() === "prodychani") renderPdClenove();
+  }, err => console.warn("Adresář nelze načíst:", err));
+}
+
+function unsubscribeAdresar() {
+  if (adresarUnsub) { adresarUnsub(); adresarUnsub = null; }
+  adresar = [];
+  localStorage.removeItem(ADRESAR_KEY);
+}
+
+function jmenoClena(m) {
+  return (m.jmeno || "").trim() || (m.email || "").split("@")[0];
+}
+
+// Správce: po načtení členů přepíše adresář, pokud se liší
+async function syncAdresar() {
+  if (!isAdmin()) return;
+  const seznam = members
+    .filter(m => !m.pending)
+    .map(m => ({ id: m.uid, jmeno: jmenoClena(m) }))
+    .filter(x => x.jmeno)
+    .sort((a, b) => a.jmeno.localeCompare(b.jmeno, "cs"));
+  if (JSON.stringify(seznam) === JSON.stringify(adresar)) return;
+  try {
+    const { fsMod, db } = fb;
+    await fsMod.setDoc(fsMod.doc(db, "adresar", "clenove"), { seznam, zmeneno: fsMod.serverTimestamp() });
+  } catch (ex) {
+    console.warn("Adresář se nepodařilo uložit:", ex);
+  }
+}
+
+function currentRouteKey() {
+  return location.hash.replace(/^#/, "").split("/")[0];
+}
+
+function canSeeProdychani() {
+  return !!(state.user && funkceOf(state.user).some(f => PD_PREHLED.includes(f)));
+}
+
+function localDateTimeValue(d = new Date()) {
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function pdSelect(co, nazev, max) {
+  let h = `<option value="">–</option>`;
+  for (let i = 1; i <= max; i++) h += `<option value="${i}">${i}</option>`;
+  return `<label class="pd-sel">${nazev}<select data-pd="${co}">${h}</select></label>`;
+}
+
+// Vykreslí seznam členů; zachová zaškrtnutí a vybraná čísla
+function renderPdClenove() {
+  const box = $("#pdClenove");
+  if (!box) return;
+  const stav = {};
+  $$(".pd-clen", box).forEach(r => {
+    stav[r.dataset.id] = {
+      on: $("input[type=checkbox]", r).checked,
+      lahev: $("[data-pd=lahev]", r).value, maska: $("[data-pd=maska]", r).value, nosic: $("[data-pd=nosic]", r).value
+    };
+  });
+  if (!adresar.length) {
+    box.innerHTML = `<p class="muted small">Seznam členů se načítá… (bez připojení se zobrazí až po prvním načtení)</p>`;
+    return;
+  }
+  box.innerHTML = adresar.map(c => {
+    const id = escapeHtml(c.id);
+    return `
+    <div class="pd-clen" data-id="${id}">
+      <label class="funkce-opt"><input type="checkbox" value="${id}">${escapeHtml(c.jmeno)}${c.id === state.user.uid ? ` <span class="muted small">(vy)</span>` : ""}</label>
+      <div class="pd-clen-cisla" hidden>
+        ${pdSelect("lahev", "Láhev", PD_POCTY.lahev)}
+        ${pdSelect("maska", "Maska", PD_POCTY.maska)}
+        ${pdSelect("nosic", "Nosič", PD_POCTY.nosic)}
+      </div>
+    </div>`;
+  }).join("");
+  $$(".pd-clen", box).forEach(r => {
+    const s = stav[r.dataset.id];
+    if (!s) return;
+    $("input[type=checkbox]", r).checked = s.on;
+    $(".pd-clen-cisla", r).hidden = !s.on;
+    ["lahev", "maska", "nosic"].forEach(k => { $(`[data-pd=${k}]`, r).value = s[k]; });
+  });
+}
+
+function prepPdForm() {
+  $("#btnPdPrehled").hidden = !canSeeProdychani();
+  if (!$("#pdCas").value) $("#pdCas").value = localDateTimeValue();
+  $("#pdError").textContent = "";
+  subscribeAdresar();
+  renderPdClenove();
+  renderPdFronta();
+}
+
+function pdFronta() {
+  try { return JSON.parse(localStorage.getItem(PD_FRONTA_KEY)) || []; } catch { return []; }
+}
+function setPdFronta(f) {
+  if (f.length) localStorage.setItem(PD_FRONTA_KEY, JSON.stringify(f));
+  else localStorage.removeItem(PD_FRONTA_KEY);
+  renderPdFronta();
+}
+function renderPdFronta() {
+  const n = state.user ? pdFronta().filter(z => z.zapsalUid === state.user.uid).length : 0;
+  const el = $("#pdFronta");
+  el.hidden = !n;
+  el.textContent = n ? `⏳ Neodeslané zápisy: ${n}. Odešlou se samy, jakmile bude připojení.` : "";
+}
+
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { code: "timeout" })), ms))]);
+}
+
+// Odešle jeden zápis. Id je dané předem, takže opakované odeslání nevytvoří duplicitu.
+async function odesliPd(z) {
+  const { fsMod, db } = fb;
+  const ref = fsMod.doc(db, "prodychani", z.id);
+  const existuje = await withTimeout(fsMod.getDoc(ref).then(s => s.exists()).catch(() => false), 8000).catch(() => false);
+  if (existuje) return;
+  await withTimeout(fsMod.setDoc(ref, {
+    typ: z.typ,
+    kdo: z.kdo, kdoId: z.kdoId,
+    cas: fsMod.Timestamp.fromMillis(z.cas),
+    lahev: z.lahev, maska: z.maska, nosic: z.nosic,
+    poznamka: z.poznamka,
+    zapsal: fb.auth.currentUser.email,
+    zapsalUid: z.zapsalUid,
+    zapsalJmeno: z.zapsalJmeno,
+    zapsano: fsMod.serverTimestamp(),
+    vyrizeno: false
+  }), 15000);
+}
+
+async function flushPdFronta() {
+  if (pdOdesilani || !fb || !state.user || !navigator.onLine || !fb.auth.currentUser) { renderPdFronta(); return; }
+  pdOdesilani = true;
+  try {
+    for (const z of pdFronta().filter(x => x.zapsalUid === state.user.uid)) {
+      try {
+        await odesliPd(z);
+        setPdFronta(pdFronta().filter(x => x.id !== z.id));
+      } catch (ex) {
+        console.warn("Zápis prodýchání zatím nelze odeslat:", ex);
+        if (ex.code === "permission-denied" || ex.code === "invalid-argument") {
+          setPdFronta(pdFronta().filter(x => x.id !== z.id)); // neplatný zápis by blokoval frontu
+          toast("Jeden zápis prodýchání byl odmítnut: " + ex.code, 4000);
+        } else break;
+      }
+    }
+  } finally {
+    pdOdesilani = false;
+    renderPdFronta();
+  }
+}
+
+function noveId() {
+  return (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g, "");
+}
+
+async function onPdSubmit(e) {
+  e.preventDefault();
+  const err = $("#pdError");
+  err.textContent = "";
+  const typEl = $("#pdForm input[name=pdTyp]:checked");
+  const casText = $("#pdCas").value;
+  const cas = casText ? new Date(casText).getTime() : NaN;
+  const vybrani = $$("#pdClenove .pd-clen").filter(r => $("input[type=checkbox]", r).checked);
+
+  if (!typEl) { err.textContent = "Vyberte Zásah nebo Výcvik."; return; }
+  if (!Number.isFinite(cas)) { err.textContent = "Vyplňte datum a čas."; return; }
+  if (cas > Date.now() + 10 * 60 * 1000) { err.textContent = "Datum a čas nesmí být v budoucnosti."; return; }
+  if (!vybrani.length) { err.textContent = "Zaklikněte, kdo dýchal."; return; }
+
+  const lidi = [];
+  for (const r of vybrani) {
+    const c = adresar.find(x => x.id === r.dataset.id);
+    const n = k => Number($(`[data-pd=${k}]`, r).value) || null;
+    const x = { kdo: c ? c.jmeno : "", kdoId: r.dataset.id, lahev: n("lahev"), maska: n("maska"), nosic: n("nosic") };
+    if (!x.lahev || !x.maska || !x.nosic) { err.textContent = `${x.kdo}: vyberte láhev, masku i nosič.`; return; }
+    lidi.push(x);
+  }
+  for (const k of ["lahev", "maska", "nosic"]) {
+    const cisla = lidi.map(x => x[k]);
+    const dup = cisla.find((v, i) => cisla.indexOf(v) !== i);
+    if (dup) { err.textContent = `${{ lahev: "Láhev", maska: "Maska", nosic: "Nosič" }[k]} ${dup} je vybraná u více lidí.`; return; }
+  }
+  if (!fb || !fb.auth.currentUser) { err.textContent = "Zapisovat lze až po přihlášení."; return; }
+
+  const spolecne = {
+    typ: typEl.value, cas,
+    poznamka: $("#pdPoznamka").value.trim(),
+    zapsalUid: state.user.uid,
+    zapsalJmeno: state.user.jmeno || state.user.email
+  };
+  const nove = lidi.map(x => ({ id: noveId(), ...spolecne, ...x }));
+  setPdFronta([...pdFronta(), ...nove]);
+
+  // vyčistit formulář
+  $$("#pdForm input[type=radio], #pdClenove input[type=checkbox]").forEach(i => { i.checked = false; });
+  $$("#pdClenove select").forEach(s => { s.value = ""; });
+  $$("#pdClenove .pd-clen-cisla").forEach(d => { d.hidden = true; });
+  $("#pdPoznamka").value = "";
+  $("#pdCas").value = localDateTimeValue();
+
+  const btn = $("#pdSubmit");
+  btn.disabled = true;
+  await flushPdFronta();
+  btn.disabled = false;
+  const ceka = nove.filter(z => pdFronta().some(x => x.id === z.id)).length;
+  const kdo = lidi.map(x => x.kdo).join(", ");
+  toast(ceka
+    ? `📥 Uloženo v telefonu (${kdo}), odešle se po připojení.`
+    : `✅ ${PD_TYPY[spolecne.typ]} zapsán: ${kdo}`, 4000);
+}
+
+function onPdClenChange(e) {
+  const cb = e.target.closest(".pd-clen input[type=checkbox]");
+  if (!cb) return;
+  const r = cb.closest(".pd-clen");
+  $(".pd-clen-cisla", r).hidden = !cb.checked;
+}
+
+function pdFromDoc(d) {
+  const x = d.data();
+  const ms = t => (t && t.toMillis ? t.toMillis() : null);
+  return {
+    id: d.id, typ: x.typ || "", kdo: x.kdo || "", cas: ms(x.cas),
+    lahev: x.lahev, maska: x.maska, nosic: x.nosic, poznamka: x.poznamka || "",
+    zapsalJmeno: x.zapsalJmeno || x.zapsal || "", zapsano: ms(x.zapsano),
+    vyrizeno: !!x.vyrizeno, vyrizenoKdo: x.vyrizenoKdo || "", vyrizenoKdy: ms(x.vyrizenoKdy)
+  };
+}
+
+function subscribePd() {
+  if (pdUnsub || !fb || !canSeeProdychani()) return;
+  const { fsMod, db } = fb;
+  const q = fsMod.query(fsMod.collection(db, "prodychani"), fsMod.orderBy("cas", "desc"), fsMod.limit(500));
+  pdUnsub = fsMod.onSnapshot(q, snap => {
+    pdZaznamy = snap.docs.map(pdFromDoc);
+    pdNacteno = true;
+    renderPd();
+  }, err => {
+    console.warn("Prodýchání nelze načíst:", err);
+    pdNacteno = true;
+    pdZaznamy = [];
+    renderPd(err.code === "permission-denied" ? "Nemáte oprávnění zobrazit zápisy." : "Zápisy se nepodařilo načíst (připojení?).");
+  });
+}
+
+function unsubscribePd() {
+  if (pdUnsub) { pdUnsub(); pdUnsub = null; }
+  pdZaznamy = [];
+  pdNacteno = false;
+}
+
+function fmtDatumCas(ms) {
+  if (!ms) return "–";
+  return new Date(ms).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function renderPd(chyba) {
+  if (!$("#pdList")) return;
+  $$("[data-pd-filtr]").forEach(b => b.classList.toggle("is-active", b.dataset.pdFiltr === pdFiltr));
+  if (!pdNacteno) {
+    $("#pdSouhrn").innerHTML = "";
+    $("#pdList").innerHTML = `<div class="center-box"><div class="spinner"></div></div>`;
+    $("#pdEmpty").hidden = true;
+    return;
+  }
+
+  const nevyr = pdZaznamy.filter(z => !z.vyrizeno);
+  const cisla = key => [...new Set(nevyr.map(z => z[key]))].sort((a, b) => a - b);
+  const radek = (nazev, key) => {
+    const c = cisla(key);
+    return `<div class="pd-souhrn-row"><span>${nazev}</span><strong>${c.length ? c.join(", ") : "–"}</strong></div>`;
+  };
+  $("#pdSouhrn").innerHTML = `
+    <h3>K vyřízení <span class="muted">(${nevyr.length} ${nevyr.length === 1 ? "zápis" : nevyr.length >= 2 && nevyr.length <= 4 ? "zápisy" : "zápisů"})</span></h3>
+    ${radek("Láhve", "lahev")}${radek("Masky", "maska")}${radek("Nosiče", "nosic")}`;
+
+  const q = fold($("#pdSearch").value.trim());
+  const list = (pdFiltr === "vse" ? pdZaznamy : nevyr).filter(z => {
+    if (!q) return true;
+    return fold(`${PD_TYPY[z.typ] || ""} ${z.kdo} ${z.poznamka} ${z.zapsalJmeno} lahev ${z.lahev} maska ${z.maska} nosic ${z.nosic}`).includes(q);
+  });
+
+  $("#pdEmpty").hidden = list.length > 0;
+  $("#pdEmpty").textContent = chyba || (pdFiltr === "vse" ? "Zatím žádné zápisy." : "Vše je vyřízeno. 👍");
+  $("#pdList").innerHTML = list.map(z => `
+    <div class="member pd-zaznam${z.vyrizeno ? " pd-vyrizeno" : ""}" data-pd-id="${escapeHtml(z.id)}">
+      <div class="pd-head">
+        <div>
+          <div class="member-name">${escapeHtml(z.kdo)}</div>
+          <div class="member-email">${z.typ === "zasah" ? "🚒" : "🎯"} ${escapeHtml(PD_TYPY[z.typ] || "")} · ${fmtDatumCas(z.cas)}</div>
+        </div>
+        ${z.vyrizeno ? `<span class="pd-stav-ok">✔ Vyřízeno</span>` : ""}
+      </div>
+      <div class="pd-cisla">
+        <span><small>Láhev</small>${z.lahev}</span>
+        <span><small>Maska</small>${z.maska}</span>
+        <span><small>Nosič</small>${z.nosic}</span>
+      </div>
+      ${z.poznamka ? `<p class="pd-poznamka">📝 ${escapeHtml(z.poznamka)}</p>` : ""}
+      <p class="muted small pd-meta">Zapsal ${escapeHtml(z.zapsalJmeno)}${z.vyrizeno ? ` · vyřídil ${escapeHtml(z.vyrizenoKdo)} ${fmtDatumCas(z.vyrizenoKdy)}` : ""}</p>
+      <div class="member-actions">
+        ${z.vyrizeno
+          ? `<button class="btn" data-pd-act="vratit" type="button">↩️ Vrátit mezi nevyřízené</button>`
+          : `<button class="btn btn-ok" data-pd-act="vyridit" type="button">✔ Vyřízeno</button>`}
+        <button class="btn btn-danger" data-pd-act="smazat" type="button">Smazat</button>
+      </div>
+    </div>`).join("");
+}
+
+async function onPdAction(e) {
+  const el = e.target.closest("[data-pd-act]");
+  if (!el) return;
+  const z = pdZaznamy.find(x => x.id === el.closest("[data-pd-id]").dataset.pdId);
+  if (!z) return;
+  const { fsMod, db } = fb;
+  const ref = fsMod.doc(db, "prodychani", z.id);
+  el.disabled = true;
+  try {
+    if (el.dataset.pdAct === "vyridit") {
+      await fsMod.updateDoc(ref, { vyrizeno: true, vyrizenoKdo: state.user.jmeno || state.user.email, vyrizenoKdy: fsMod.serverTimestamp() });
+      toast("Označeno jako vyřízené.");
+    } else if (el.dataset.pdAct === "vratit") {
+      await fsMod.updateDoc(ref, { vyrizeno: false, vyrizenoKdo: fsMod.deleteField(), vyrizenoKdy: fsMod.deleteField() });
+    } else if (el.dataset.pdAct === "smazat") {
+      if (!confirm(`Smazat zápis: ${z.kdo}, ${PD_TYPY[z.typ] || ""} ${fmtDatumCas(z.cas)}, láhev ${z.lahev}? Nejde to vrátit.`)) { el.disabled = false; return; }
+      await fsMod.deleteDoc(ref);
+      toast("Zápis smazán.");
+    }
+  } catch (ex) {
+    console.error(ex);
+    toast("Akce se nezdařila: " + (ex.code || ex.message), 4000);
+    el.disabled = false;
+  }
+}
+
+function exportPdCsv() {
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["Datum a čas", "Typ", "Kdo dýchal", "Láhev", "Maska", "Nosič", "Poznámka", "Zapsal", "Vyřízeno", "Vyřídil", "Vyřízeno kdy"]];
+  pdZaznamy.forEach(z => rows.push([fmtDatumCas(z.cas), PD_TYPY[z.typ] || "", z.kdo, z.lahev, z.maska, z.nosic, z.poznamka, z.zapsalJmeno, z.vyrizeno ? "ano" : "ne", z.vyrizenoKdo, z.vyrizenoKdy ? fmtDatumCas(z.vyrizenoKdy) : ""]));
+  const csv = "﻿" + rows.map(r => r.map(q).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `prodychani-${localDateTimeValue().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// ---------------------------------------------------------------------
 // Správa členů (jen admin)
 // ---------------------------------------------------------------------
 function isAdmin() {
@@ -923,6 +1312,7 @@ async function loadMembers() {
     members = [...active, ...pending];
     members.sort((a, b) => (a.jmeno || a.email || "").localeCompare(b.jmeno || b.email || "", "cs"));
     renderMembers($("#memberSearch").value);
+    syncAdresar();
   } catch (err) {
     console.error(err);
     $("#memberList").innerHTML = "";
@@ -951,16 +1341,19 @@ function renderMembers(query = "") {
         </div>
         <div class="funkce-badges">${funkceBadges(funkce)}</div>
         <div class="member-actions">
-          <button class="btn" data-act="edit" type="button">✏️ Upravit funkce</button>
+          <button class="btn" data-act="edit" type="button">✏️ Upravit</button>
           ${!me && m.email ? `<button class="btn" data-act="reset" type="button">✉️ Poslat odkaz na heslo</button>` : ""}
           ${me ? "" : `<button class="btn btn-danger" data-act="remove" type="button">${m.pending ? "Zrušit pozvánku" : "Odebrat přístup"}</button>`}
         </div>
-        <div class="member-edit" hidden>
+        <div class="member-edit admin-form" hidden>
+          <label>Jméno a příjmení
+            <input type="text" data-edit="jmeno" maxlength="100" autocomplete="off" value="${escapeHtml(m.jmeno || "")}">
+          </label>
           <div class="funkce-list">${funkceCheckboxes(funkce, me)}</div>
           ${me ? `<p class="muted small">Funkci Správce si sami odebrat nemůžete.</p>` : ""}
           <div class="status-buttons">
             <button class="btn" data-act="cancel" type="button">Zrušit</button>
-            <button class="btn btn-primary" data-act="save" type="button">Uložit funkce</button>
+            <button class="btn btn-primary" data-act="save" type="button">Uložit</button>
           </div>
         </div>
       </div>`;
@@ -1060,12 +1453,13 @@ async function onMemberAction(e) {
       const funkce = readFunkce(card);
       if (me && !funkce.includes("spravce")) funkce.push("spravce"); // sám sobě Správce neodebere
       if (!funkce.length) { toast("Vyberte alespoň jednu funkci."); return; }
-      const zmena = { funkce: FUNKCE_IDS.filter(id => funkce.includes(id)), role: roleFor(funkce) };
+      const jmeno = $("[data-edit=jmeno]", card).value.trim().slice(0, 100);
+      const zmena = { jmeno, funkce: FUNKCE_IDS.filter(id => funkce.includes(id)), role: roleFor(funkce) };
       el.disabled = true;
       if (!m.pending) await fsMod.updateDoc(fsMod.doc(db, "users", m.uid), zmena);
       if (m.hasInvite && inviteRef) await fsMod.updateDoc(inviteRef, zmena);
       if (me) { state.user = { ...state.user, ...zmena }; setUserInfo(); }
-      toast(`Funkce uloženy: ${funkceNazvy(zmena.funkce).join(", ")}`);
+      toast(`Uloženo: ${jmeno || m.email} – ${funkceNazvy(zmena.funkce).join(", ")}`);
       await loadMembers();
     } else if (act === "reset" && e.type === "click") {
       await authMod.sendPasswordResetEmail(auth, m.email);
@@ -1366,6 +1760,14 @@ function bindEvents() {
   window.addEventListener("hashchange", route);
   window.addEventListener("online", updateOnline);
   window.addEventListener("offline", updateOnline);
+  window.addEventListener("online", flushPdFronta);
+
+  $("#pdForm").addEventListener("submit", onPdSubmit);
+  $("#pdClenove").addEventListener("change", onPdClenChange);
+  $("#pdList").addEventListener("click", onPdAction);
+  $("#pdSearch").addEventListener("input", () => renderPd());
+  $$("[data-pd-filtr]").forEach(b => b.addEventListener("click", () => { pdFiltr = b.dataset.pdFiltr; renderPd(); }));
+  $("#btnPdCsv").addEventListener("click", exportPdCsv);
 
   $("#btnBack").addEventListener("click", goBack);
   $("#btnLogout").addEventListener("click", onLogout);

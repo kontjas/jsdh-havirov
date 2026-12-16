@@ -87,6 +87,62 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Adresář – jen jména registrovaných členů (pro výběr „kdo dýchal“).
+    // Čte každý člen, zapisuje správce.
+    match /adresar/{docId} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
+    // Smí člen vidět a spravovat zápisy prodýchání?
+    function canSeeProdychani() {
+      return isMember()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+             .get('funkce', []).hasAny(['technik-chemicke', 'velitel-jednotky']);
+    }
+
+    function validNum(v, max) {
+      return v is int && v >= 1 && v <= max;
+    }
+
+    // Prodýchání – zapisuje každý člen, přehled jen technik chemické služby a velitel jednotky.
+    match /prodychani/{zapisId} {
+      // Autor smí přečíst jen svůj zápis (kvůli kontrole odeslání), jinak jen oprávnění.
+      allow get: if canSeeProdychani()
+                 || (request.auth != null && resource.data.zapsalUid == request.auth.uid);
+      allow list: if canSeeProdychani();
+
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['typ', 'kdo', 'kdoId', 'cas', 'lahev', 'maska', 'nosic',
+             'poznamka', 'zapsal', 'zapsalUid', 'zapsalJmeno', 'zapsano', 'vyrizeno'])
+        && request.resource.data.typ in ['zasah', 'vycvik']
+        && request.resource.data.kdoId is string
+        && request.resource.data.kdoId.size() <= 128
+        && request.resource.data.kdo is string
+        && request.resource.data.kdo.size() > 0 && request.resource.data.kdo.size() <= 100
+        && request.resource.data.cas is timestamp
+        && request.resource.data.cas < request.time + duration.value(1, 'h')
+        && validNum(request.resource.data.lahev, 18)
+        && validNum(request.resource.data.maska, 10)
+        && validNum(request.resource.data.nosic, 6)
+        && request.resource.data.poznamka is string
+        && request.resource.data.poznamka.size() <= 500
+        && request.resource.data.zapsal == request.auth.token.email
+        && request.resource.data.zapsalUid == request.auth.uid
+        && request.resource.data.zapsalJmeno is string
+        && request.resource.data.zapsalJmeno.size() <= 200
+        && request.resource.data.zapsano == request.time
+        && request.resource.data.vyrizeno == false;
+
+      // Oprávnění mění jen stav vyřízení.
+      allow update: if canSeeProdychani()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['vyrizeno', 'vyrizenoKdo', 'vyrizenoKdy'])
+        && request.resource.data.vyrizeno is bool;
+
+      allow delete: if canSeeProdychani();
+    }
+
     // Vše ostatní je zakázáno.
     match /{document=**} {
       allow read, write: if false;

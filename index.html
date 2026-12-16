@@ -80,6 +80,7 @@
       <a class="tile" data-ext="mapaHZS" href="#"><span class="tile-ico">📍</span>Mapa HZS</a>
       <a class="tile" href="#dzp"><span class="tile-ico">📘</span>DZP &amp; HK</a>
       <a class="tile" href="#kontakty"><span class="tile-ico">📞</span>KOPIS a kontakty</a>
+      <a class="tile" href="#prodychani"><span class="tile-ico">🫁</span>Prodýchání</a>
       <a class="tile" href="#portall"><span class="tile-ico">🖥️</span>Port.all</a>
       <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
       <a class="tile tile-admin" href="#clenove" id="tileAdmin" hidden><span class="tile-ico">👥</span>Správa členů</a>
@@ -183,6 +184,50 @@
       <a class="btn btn-small" data-ext="portAll" href="#">Otevřít v prohlížeči ↗</a>
     </div>
     <iframe data-src-key="portAll" title="Port.all" loading="lazy"></iframe>
+  </section>
+
+  <!-- PRODÝCHÁNÍ – zápis použití dýchací techniky (zapisuje každý člen) -->
+  <section class="view" data-view="prodychani">
+    <a class="btn pd-prehled-btn" href="#prodychani-prehled" id="btnPdPrehled" hidden>📋 Přehled zápisů</a>
+    <form class="text-card admin-form" id="pdForm" novalidate>
+      <h3>Zapsat prodýchání</h3>
+      <fieldset class="pd-field">
+        <legend>Typ</legend>
+        <div class="pd-typ">
+          <label class="pd-num"><input type="radio" name="pdTyp" value="zasah"><span>🚒 Zásah</span></label>
+          <label class="pd-num"><input type="radio" name="pdTyp" value="vycvik"><span>🎯 Výcvik</span></label>
+        </div>
+      </fieldset>
+      <label>Datum a čas
+        <input type="datetime-local" id="pdCas">
+      </label>
+      <fieldset class="pd-field">
+        <legend>Kdo dýchal <span class="muted small">(zaklikněte, lze více)</span></legend>
+        <div class="pd-clenove" id="pdClenove"></div>
+      </fieldset>
+      <label>Poznámka (nepovinné)
+        <input type="text" id="pdPoznamka" maxlength="500" autocomplete="off" placeholder="např. závada, výměna láhve…">
+      </label>
+      <p id="pdError" class="form-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="pdSubmit">💾 Zapsat</button>
+      <p class="muted small" id="pdFronta" hidden></p>
+      <p class="muted small">Zápisy vidí technik chemické služby a velitel jednotky.</p>
+    </form>
+  </section>
+
+  <!-- PŘEHLED PRODÝCHÁNÍ (technik chemické služby, velitel jednotky) -->
+  <section class="view" data-view="prodychani-prehled">
+    <div class="text-card pd-souhrn" id="pdSouhrn"></div>
+    <div class="pd-filtr" role="tablist">
+      <button type="button" class="btn btn-small is-active" data-pd-filtr="nevyrizene">Nevyřízené</button>
+      <button type="button" class="btn btn-small" data-pd-filtr="vse">Vše</button>
+      <button type="button" class="btn btn-small" id="btnPdCsv">⬇️ CSV</button>
+    </div>
+    <div class="search-wrap">
+      <input type="search" class="search" id="pdSearch" placeholder="🔍 Hledat (zásah, jméno, číslo)…" autocomplete="off">
+    </div>
+    <div class="list" id="pdList"></div>
+    <p class="empty" id="pdEmpty" hidden></p>
   </section>
 
   <!-- SPRÁVA ČLENŮ (jen admin) -->

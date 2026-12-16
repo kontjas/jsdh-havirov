@@ -379,3 +379,46 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .member-edit p { margin: 0; }
 @media (min-width: 560px) { .funkce-list { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 900px) { .view[data-view="clenove"] .admin-form .funkce-list { grid-template-columns: 1fr; } }
+
+/* ---------- PRODÝCHÁNÍ ---------- */
+.pd-prehled-btn { display: flex; justify-content: center; margin-bottom: 12px; text-decoration: none; }
+.pd-field { border: 0; padding: 0; margin: 0; }
+.pd-field legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 6px; }
+.pd-nums { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pd-num { position: relative; cursor: pointer; }
+.admin-form label.pd-num { display: block; }
+.pd-num input { position: absolute; opacity: 0; pointer-events: none; }
+.pd-num span {
+  display: flex; align-items: center; justify-content: center; height: 44px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  font-size: 17px; font-weight: 700;
+}
+.pd-num input:checked + span { background: var(--red-2); border-color: var(--red-2); color: #fff; }
+.pd-num input:focus-visible + span { outline: 2px solid var(--red-2); outline-offset: 2px; }
+.pd-souhrn { margin-bottom: 12px; }
+.pd-souhrn h3 { margin: 0 0 8px; }
+.pd-souhrn-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.pd-souhrn-row strong { text-align: right; }
+.pd-filtr { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.pd-filtr .btn.is-active { background: var(--red-2); color: #fff; }
+.pd-filtr #btnPdCsv { margin-left: auto; }
+.pd-head { display: flex; gap: 10px; align-items: flex-start; }
+.pd-head > div { flex: 1; min-width: 0; }
+.pd-stav-ok { font-size: 12px; font-weight: 700; color: #43a047; white-space: nowrap; }
+.pd-cisla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.pd-cisla span {
+  display: flex; flex-direction: column; align-items: center; padding: 6px 0;
+  background: var(--bg); border-radius: 10px; font-size: 22px; font-weight: 800;
+}
+.pd-cisla small { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.pd-poznamka { margin: 10px 0 0; font-size: 14px; }
+.pd-meta { margin: 8px 0 0; }
+.pd-vyrizeno { opacity: .7; }
+.btn-ok { color: #43a047; }
+.pd-typ { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pd-typ .pd-num span { height: 52px; font-size: 16px; }
+.pd-clenove { display: flex; flex-direction: column; gap: 6px; }
+.pd-clen-cisla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px 4px 6px 4px; }
+.admin-form .pd-sel { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.admin-form .pd-sel select { font-size: 17px; font-weight: 700; padding: 9px 6px; text-align: center; }
+.member-edit.admin-form { margin-bottom: 0; }
