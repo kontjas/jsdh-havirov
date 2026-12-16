@@ -442,3 +442,31 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .kontakt-btns .btn { padding: 6px 11px; }
 .kontakt-btns .btn:disabled { opacity: .35; }
 .kontakt-form { margin: 6px 0 0; }
+
+/* ---------- POP ---------- */
+.pop-novy-btn { display: flex; justify-content: center; margin-bottom: 12px; text-decoration: none; }
+.pop-rok { margin-left: auto; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-weight: 700; font-size: 14px; }
+.pop-rok + .btn { margin-left: 0; }
+.pop-mesic { margin-bottom: 18px; }
+.pop-mesic-nazev { margin: 6px 2px 10px; font-size: 17px; text-transform: capitalize; }
+.pop-mesic-nazev .muted { text-transform: none; font-weight: 600; font-size: 14px; }
+.pop-head { display: flex; gap: 12px; align-items: center; }
+.pop-datum {
+  flex: none; width: 58px; padding: 6px 0; border-radius: 12px; background: var(--red-2); color: #fff;
+  display: flex; flex-direction: column; align-items: center; line-height: 1.1;
+}
+.pop-den { font-size: 22px; font-weight: 800; }
+.pop-mes { font-size: 11px; font-weight: 700; opacity: .9; }
+.pop-hlavni { flex: 1; min-width: 0; }
+.pop-popis { margin: 10px 0 0; font-size: 14px; white-space: pre-wrap; line-height: 1.45; }
+.pop-ucast { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pop-pct { display: flex; flex-direction: column; align-items: flex-end; font-weight: 800; font-size: 16px; white-space: nowrap; }
+.pop-pct small { font-size: 12px; color: var(--muted); font-weight: 700; }
+.pop-bar { height: 6px; border-radius: 99px; background: var(--line); margin-top: 10px; overflow: hidden; }
+.pop-bar span { display: block; height: 100%; background: #43a047; border-radius: 99px; }
+.pd-stare .pop-bar span { background: #e53935; }
+.pop-vsichni { align-self: flex-start; margin-bottom: 8px; }
+.admin-form textarea {
+  padding: 11px; font: inherit; font-size: 16px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); resize: vertical;
+}

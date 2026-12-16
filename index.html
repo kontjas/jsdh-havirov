@@ -85,6 +85,7 @@
       <a class="tile" href="#dzp"><span class="tile-ico">📘</span>DZP &amp; HK</a>
       <a class="tile" href="#kontakty"><span class="tile-ico">📞</span>KOPIS a kontakty</a>
       <a class="tile" href="#prodychani"><span class="tile-ico"><img class="tile-img" src="./dychaci-pristroj.svg" alt=""></span>Použití DP</a>
+      <a class="tile" href="#pop"><span class="tile-ico">📚</span>POP</a>
       <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
       <a class="tile tile-admin" href="#clenove" id="tileAdmin" hidden><span class="tile-ico">👥</span>Správa členů</a>
       <a class="tile tile-admin" href="#obsah" id="tileObsah" hidden><span class="tile-ico">🗂️</span>Správa obsahu</a>
@@ -187,6 +188,49 @@
       <a class="btn btn-small" data-ext="portAll" href="#">Otevřít v prohlížeči ↗</a>
     </div>
     <iframe data-src-key="portAll" title="Port.all" loading="lazy"></iframe>
+  </section>
+
+  <!-- POP – pravidelná odborná příprava: historie a docházka (vidí každý člen) -->
+  <section class="view" data-view="pop">
+    <a class="btn btn-primary pop-novy-btn" href="#pop-novy">➕ Zapsat účast na POP</a>
+    <p class="muted small" id="popFronta" hidden></p>
+    <div class="pd-filtr" role="tablist">
+      <button type="button" class="btn btn-small is-active" data-pop-tab="historie">📚 Historie</button>
+      <button type="button" class="btn btn-small" data-pop-tab="dochazka">👤 Docházka</button>
+      <select class="pop-rok" id="popRok" aria-label="Rok"></select>
+      <button type="button" class="btn btn-small" id="btnPopCsv">⬇️ Excel</button>
+    </div>
+    <div class="search-wrap" id="popSearchWrap">
+      <input type="search" class="search" id="popSearch" placeholder="🔍 Hledat (téma, jméno)…" autocomplete="off">
+    </div>
+    <div id="popList"></div>
+    <p class="empty" id="popEmpty" hidden></p>
+  </section>
+
+  <!-- POP – zápis účasti -->
+  <section class="view" data-view="pop-novy">
+    <form class="text-card admin-form" id="popForm" novalidate>
+      <h3>Zapsat účast na POP</h3>
+      <label>Datum a čas
+        <input type="datetime-local" id="popDatum">
+      </label>
+      <label>Téma
+        <input type="text" id="popTema" maxlength="150" autocomplete="off" placeholder="např. Práce s hydraulickým vyprošťovacím zařízením">
+      </label>
+      <label>Co se dělalo (nepovinné)
+        <textarea id="popPopis" maxlength="2000" rows="4" placeholder="Stručný popis náplně, místo, kdo vedl…"></textarea>
+      </label>
+      <label>Délka v hodinách (nepovinné)
+        <input type="text" id="popDelka" maxlength="5" inputmode="decimal" autocomplete="off" placeholder="např. 2 nebo 1,5">
+      </label>
+      <fieldset class="pd-field">
+        <legend>Kdo byl přítomen <span class="muted small" id="popPocet"></span></legend>
+        <button type="button" class="btn btn-small pop-vsichni" id="btnPopVsichni">Označit všechny</button>
+        <div class="pd-clenove" id="popClenove"></div>
+      </fieldset>
+      <p id="popError" class="form-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="popSubmit">💾 Odeslat účast</button>
+    </form>
   </section>
 
   <!-- POUŽITÍ DP – zápis použití dýchací techniky (zapisuje každý člen) -->

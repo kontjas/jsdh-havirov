@@ -589,7 +589,9 @@ const ROUTES = {
   instalace: { title: "Instalace",        parent: "" },
   prodychani: { title: "Použití DP",      parent: "" },
   "prodychani-prehled": { title: "Přehled použití DP", parent: "#prodychani", prodychani: true },
-  clenove:   { title: "Správa členů",     parent: "", admin: true },
+  pop:        { title: "POP",             parent: "" },
+  "pop-novy": { title: "Zapsat POP",      parent: "#pop" },
+  clenove:  { title: "Správa členů",     parent: "", admin: true },
   obsah:     { title: "Správa obsahu",    parent: "", admin: true }
 };
 
@@ -639,6 +641,9 @@ function route() {
   if (key === "prodychani") prepPdForm();
   if (key === "prodychani-prehled") { subscribePd(); renderPd(); }
   else unsubscribePd();
+  if (key === "pop") { subscribePop(); subscribeAdresar(); renderPop(); }
+  else unsubscribePop();
+  if (key === "pop-novy") prepPopForm();
   if (key === "clenove") loadMembers();
   if (key === "obsah") renderObsahAdmin();
 
@@ -678,8 +683,8 @@ function setUser(u) {
   if (u) localStorage.setItem(MEMBER_KEY, JSON.stringify(u));
   else localStorage.removeItem(MEMBER_KEY);
   setUserInfo();
-  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); }
-  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribeAdresar(); }
+  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); }
+  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeAdresar(); }
   renderObsah();
 }
 
@@ -873,6 +878,8 @@ function subscribeAdresar() {
     localStorage.setItem(ADRESAR_KEY, JSON.stringify(adresar));
     if (currentRouteKey() === "prodychani") renderPdClenove();
     if (currentRouteKey() === "prodychani-prehled") renderPd();
+    if (currentRouteKey() === "pop-novy") renderPopClenove();
+    if (currentRouteKey() === "pop") renderPop();
   }, err => console.warn("Adresář nelze načíst:", err));
 }
 
@@ -1271,6 +1278,349 @@ function exportPdCsv() {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = `pouziti-dp-${localDateTimeValue().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// ---------------------------------------------------------------------
+// POP – pravidelná odborná příprava: účast, historie, docházka
+//   zapisuje každý člen, historii vidí každý člen,
+//   mazat smí autor zápisu, správce a velitel jednotky
+// ---------------------------------------------------------------------
+const POP_FRONTA_KEY = "jsdh_pop_fronta";
+let popZaznamy = [];
+let popNacteno = false;
+let popUnsub = null;
+let popTab = "historie";
+let popRok = null;
+let popOdesilani = false;
+
+function popMuzeMazat(z) {
+  const u = ucet();
+  if (!u) return false;
+  return z.zapsalUid === state.user.uid || u.role === "admin" || funkceOf(u).includes("velitel-jednotky");
+}
+
+function popFronta() {
+  try { return JSON.parse(localStorage.getItem(POP_FRONTA_KEY)) || []; } catch { return []; }
+}
+function setPopFronta(f) {
+  if (f.length) localStorage.setItem(POP_FRONTA_KEY, JSON.stringify(f));
+  else localStorage.removeItem(POP_FRONTA_KEY);
+  renderPopFronta();
+}
+function renderPopFronta() {
+  const el = $("#popFronta");
+  if (!el) return;
+  const n = state.user ? popFronta().filter(z => z.zapsalUid === state.user.uid).length : 0;
+  el.hidden = !n;
+  el.textContent = n ? `⏳ Neodeslané zápisy POP: ${n}. Odešlou se samy, jakmile bude připojení.` : "";
+}
+
+async function odesliPop(z) {
+  const { fsMod, db } = fb;
+  const ref = fsMod.doc(db, "pop", z.id);
+  const existuje = await withTimeout(fsMod.getDoc(ref).then(s => s.exists()).catch(() => false), 8000).catch(() => false);
+  if (existuje) return;
+  await withTimeout(fsMod.setDoc(ref, {
+    datum: fsMod.Timestamp.fromMillis(z.datum),
+    tema: z.tema,
+    popis: z.popis,
+    delka: z.delka,
+    ucast: z.ucast,
+    zapsal: fb.auth.currentUser.email,
+    zapsalUid: z.zapsalUid,
+    zapsalJmeno: z.zapsalJmeno,
+    zapsano: fsMod.serverTimestamp()
+  }), 15000);
+}
+
+async function flushPopFronta() {
+  if (popOdesilani || !fb || !state.user || !navigator.onLine || !fb.auth.currentUser) { renderPopFronta(); return; }
+  popOdesilani = true;
+  try {
+    for (const z of popFronta().filter(x => x.zapsalUid === state.user.uid)) {
+      try {
+        await odesliPop(z);
+        setPopFronta(popFronta().filter(x => x.id !== z.id));
+      } catch (ex) {
+        console.warn("Zápis POP zatím nelze odeslat:", ex);
+        if (ex.code === "permission-denied" || ex.code === "invalid-argument") {
+          setPopFronta(popFronta().filter(x => x.id !== z.id));
+          toast("Jeden zápis POP byl odmítnut: " + ex.code, 4000);
+        } else break;
+      }
+    }
+  } finally {
+    popOdesilani = false;
+    renderPopFronta();
+  }
+}
+
+// ---- Formulář
+function renderPopClenove() {
+  const box = $("#popClenove");
+  if (!box) return;
+  const zaskrt = new Set($$("input:checked", box).map(i => i.value));
+  if (!adresar.length) {
+    box.innerHTML = `<p class="muted small">Seznam členů se načítá…</p>`;
+  } else {
+    box.innerHTML = adresar.map(c => `
+      <label class="funkce-opt"><input type="checkbox" value="${escapeHtml(c.id)}"${zaskrt.has(c.id) ? " checked" : ""}>${escapeHtml(c.jmeno)}${c.id === state.user.uid ? ` <span class="muted small">(vy)</span>` : ""}</label>`).join("");
+  }
+  updatePopPocet();
+}
+
+function updatePopPocet() {
+  const n = $$("#popClenove input:checked").length;
+  $("#popPocet").textContent = adresar.length ? `(${n} z ${adresar.length})` : "";
+  $("#btnPopVsichni").textContent = n && n === adresar.length ? "Zrušit výběr" : "Označit všechny";
+}
+
+function prepPopForm() {
+  if (!$("#popDatum").value) $("#popDatum").value = localDateTimeValue();
+  $("#popError").textContent = "";
+  subscribeAdresar();
+  renderPopClenove();
+}
+
+async function onPopSubmit(e) {
+  e.preventDefault();
+  if (blokNahled()) return;
+  const err = $("#popError");
+  err.textContent = "";
+  const datumText = $("#popDatum").value;
+  const datum = datumText ? new Date(datumText).getTime() : NaN;
+  const tema = $("#popTema").value.trim();
+  const popis = $("#popPopis").value.trim();
+  const delkaText = $("#popDelka").value.trim().replace(",", ".");
+  const delka = delkaText ? Number(delkaText) : 0;
+  const ids = $$("#popClenove input:checked").map(i => i.value);
+
+  if (!Number.isFinite(datum)) { err.textContent = "Vyplňte datum a čas."; return; }
+  if (datum > Date.now() + 24 * 60 * 60 * 1000) { err.textContent = "Datum nesmí být v budoucnosti."; return; }
+  if (!tema) { err.textContent = "Napište téma POP."; return; }
+  if (!Number.isFinite(delka) || delka < 0 || delka > 24) { err.textContent = "Délka musí být 0–24 hodin."; return; }
+  if (!ids.length) { err.textContent = "Zaklikněte, kdo byl přítomen."; return; }
+  if (!fb || !fb.auth.currentUser) { err.textContent = "Zapisovat lze až po přihlášení."; return; }
+
+  const ucast = ids.map(id => ({ id, jmeno: (adresar.find(c => c.id === id) || {}).jmeno || "" })).filter(x => x.jmeno);
+  const z = {
+    id: noveId(), datum, tema, popis, delka: Math.round(delka * 2) / 2, ucast,
+    zapsalUid: state.user.uid, zapsalJmeno: state.user.jmeno || state.user.email
+  };
+  setPopFronta([...popFronta(), z]);
+
+  $("#popForm").reset();
+  $("#popDatum").value = "";
+  const btn = $("#popSubmit");
+  btn.disabled = true;
+  await flushPopFronta();
+  btn.disabled = false;
+  const ceka = popFronta().some(x => x.id === z.id);
+  toast(ceka ? `📥 POP uložen v telefonu, odešle se po připojení.` : `✅ Účast odeslána: ${tema} · přítomno ${ucast.length}`, 4000);
+  location.hash = "#pop";
+}
+
+// ---- Načtení a zobrazení
+function popFromDoc(d) {
+  const x = d.data();
+  const ms = t => (t && t.toMillis ? t.toMillis() : null);
+  return {
+    id: d.id, datum: ms(x.datum), tema: x.tema || "", popis: x.popis || "", delka: Number(x.delka) || 0,
+    ucast: Array.isArray(x.ucast) ? x.ucast.filter(u => u && u.jmeno) : [],
+    zapsalUid: x.zapsalUid || "", zapsalJmeno: x.zapsalJmeno || x.zapsal || "", zapsano: ms(x.zapsano)
+  };
+}
+
+function subscribePop() {
+  if (popUnsub || !fb || !state.user) return;
+  const { fsMod, db } = fb;
+  const q = fsMod.query(fsMod.collection(db, "pop"), fsMod.orderBy("datum", "desc"), fsMod.limit(2000));
+  popUnsub = fsMod.onSnapshot(q, snap => {
+    popZaznamy = snap.docs.map(popFromDoc);
+    popNacteno = true;
+    renderPop();
+  }, err => {
+    console.warn("POP nelze načíst:", err);
+    popNacteno = true;
+    popZaznamy = [];
+    renderPop(err.code === "permission-denied" ? "Nemáte oprávnění zobrazit POP." : "Záznamy se nepodařilo načíst (připojení?).");
+  });
+}
+
+function unsubscribePop() {
+  if (popUnsub) { popUnsub(); popUnsub = null; }
+  popZaznamy = [];
+  popNacteno = false;
+}
+
+const MESICE = ["leden", "únor", "březen", "duben", "květen", "červen", "červenec", "srpen", "září", "říjen", "listopad", "prosinec"];
+const DNY = ["ne", "po", "út", "st", "čt", "pá", "so"];
+
+function popRoky() {
+  const r = new Set(popZaznamy.filter(z => z.datum).map(z => new Date(z.datum).getFullYear()));
+  r.add(new Date().getFullYear());
+  return [...r].sort((a, b) => b - a);
+}
+
+function renderPopRokSelect() {
+  const roky = popRoky();
+  if (!popRok || !roky.includes(popRok)) popRok = roky[0];
+  const sel = $("#popRok");
+  const html = roky.map(r => `<option value="${r}"${r === popRok ? " selected" : ""}>${r}</option>`).join("");
+  if (sel.innerHTML !== html) sel.innerHTML = html;
+  sel.value = String(popRok);
+}
+
+function hodiny(h) {
+  if (!h) return "";
+  const t = String(h).replace(".", ",");
+  return `${t} h`;
+}
+
+function renderPop(chyba) {
+  if (!$("#popList")) return;
+  renderPopFronta();
+  $$("[data-pop-tab]").forEach(b => b.classList.toggle("is-active", b.dataset.popTab === popTab));
+  if (!popNacteno) {
+    $("#popList").innerHTML = `<div class="center-box"><div class="spinner"></div></div>`;
+    $("#popEmpty").hidden = true;
+    return;
+  }
+  renderPopRokSelect();
+  const rokove = popZaznamy.filter(z => z.datum && new Date(z.datum).getFullYear() === popRok);
+  const q = fold($("#popSearch").value.trim());
+  if (popTab === "dochazka") { renderPopDochazka(rokove, q, chyba); return; }
+
+  const list = rokove.filter(z => !q || fold(`${z.tema} ${z.popis} ${z.zapsalJmeno} ${z.ucast.map(u => u.jmeno).join(" ")}`).includes(q));
+  $("#popEmpty").hidden = list.length > 0;
+  $("#popEmpty").textContent = chyba || (q ? "Nic nenalezeno." : `V roce ${popRok} zatím žádná POP.`);
+
+  // seskupit po měsících
+  const skupiny = [];
+  for (const z of list) {
+    const d = new Date(z.datum);
+    const klic = d.getMonth();
+    let s = skupiny[skupiny.length - 1];
+    if (!s || s.klic !== klic) { s = { klic, nazev: `${MESICE[klic]} ${d.getFullYear()}`, polozky: [] }; skupiny.push(s); }
+    s.polozky.push(z);
+  }
+
+  const celkem = adresar.length;
+  $("#popList").innerHTML = skupiny.map(s => {
+    const hod = s.polozky.reduce((a, z) => a + z.delka, 0);
+    return `
+    <div class="pop-mesic">
+      <h3 class="pop-mesic-nazev">${s.nazev}<span class="muted"> · ${s.polozky.length} POP${hod ? ` · ${hodiny(hod)}` : ""}</span></h3>
+      <div class="list">
+        ${s.polozky.map(z => {
+          const d = new Date(z.datum);
+          const cas = d.toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" });
+          return `
+          <div class="member pop-zaznam" data-pop-id="${escapeHtml(z.id)}">
+            <div class="pop-head">
+              <div class="pop-datum">
+                <span class="pop-den">${d.getDate()}.</span>
+                <span class="pop-mes">${d.getMonth() + 1}. · ${DNY[d.getDay()]}</span>
+              </div>
+              <div class="pop-hlavni">
+                <div class="member-name">${escapeHtml(z.tema)}</div>
+                <div class="member-email">${cas}${z.delka ? ` · ${hodiny(z.delka)}` : ""} · 👥 ${z.ucast.length}${celkem ? ` z ${celkem}` : ""}</div>
+              </div>
+            </div>
+            ${z.popis ? `<p class="pop-popis">${escapeHtml(z.popis)}</p>` : ""}
+            <div class="pop-ucast">${z.ucast.map(u => `<span class="funkce-badge">${escapeHtml(u.jmeno)}</span>`).join("")}</div>
+            <p class="muted small pd-meta">Účast odeslal ${escapeHtml(z.zapsalJmeno)}${z.zapsano ? ` · ${fmtDatumCas(z.zapsano)}` : ""}</p>
+            ${popMuzeMazat(z) ? `<div class="member-actions"><button class="btn btn-danger" data-pop-act="smazat" type="button">Smazat</button></div>` : ""}
+          </div>`;
+        }).join("")}
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function renderPopDochazka(rokove, q, chyba) {
+  const pocetPop = rokove.length;
+  const lide = adresar.map(c => {
+    const jm = fold(c.jmeno);
+    const byl = rokove.filter(z => z.ucast.some(u => (u.id ? u.id === c.id : fold(u.jmeno) === jm)));
+    const posl = byl[0] || null; // rokove jsou seřazené od nejnovějších
+    return { ...c, pocet: byl.length, hod: byl.reduce((a, z) => a + z.delka, 0), posl };
+  }).sort((a, b) => b.pocet - a.pocet || a.jmeno.localeCompare(b.jmeno, "cs"));
+  const list = lide.filter(c => !q || fold(c.jmeno).includes(q));
+
+  $("#popEmpty").hidden = list.length > 0;
+  $("#popEmpty").textContent = chyba || (q ? "Nic nenalezeno." : "Seznam členů se načítá…");
+  $("#popList").innerHTML = `
+    <p class="pd-clenove-info muted">Rok ${popRok}: ${pocetPop} POP celkem${rokove.reduce((a, z) => a + z.delka, 0) ? ` · ${hodiny(rokove.reduce((a, z) => a + z.delka, 0))}` : ""}</p>
+    <div class="list">
+    ${list.map(c => {
+      const pct = pocetPop ? Math.round(c.pocet / pocetPop * 100) : 0;
+      const nizka = pocetPop > 0 && pct < 50;
+      return `
+      <div class="member pop-dochazka${nizka ? " pd-stare" : ""}">
+        <div class="pd-head">
+          <div>
+            <div class="member-name">${escapeHtml(c.jmeno)}</div>
+            <div class="member-email">${c.posl ? `Naposledy ${new Date(c.posl.datum).toLocaleDateString("cs-CZ")} · ${escapeHtml(c.posl.tema)}` : "Letos zatím na žádné POP"}${c.hod ? ` · ${hodiny(c.hod)}` : ""}</div>
+          </div>
+          <span class="pop-pct">${c.pocet}/${pocetPop}<small>${pct} %</small></span>
+        </div>
+        <div class="pop-bar"><span style="width:${pct}%"></span></div>
+      </div>`;
+    }).join("")}
+    </div>`;
+}
+
+async function onPopAction(e) {
+  const el = e.target.closest("[data-pop-act]");
+  if (!el) return;
+  if (blokNahled()) return;
+  const z = popZaznamy.find(x => x.id === el.closest("[data-pop-id]").dataset.popId);
+  if (!z || !popMuzeMazat(z)) return;
+  if (!confirm(`Smazat POP „${z.tema}“ z ${new Date(z.datum).toLocaleDateString("cs-CZ")}? Nejde to vrátit.`)) return;
+  el.disabled = true;
+  try {
+    await fb.fsMod.deleteDoc(fb.fsMod.doc(fb.db, "pop", z.id));
+    toast("Záznam POP smazán.");
+  } catch (ex) {
+    console.error(ex);
+    toast("Smazání se nezdařilo: " + (ex.code || ex.message), 4000);
+    el.disabled = false;
+  }
+}
+
+// Export do Excelu: tabulka POP × členové (✓ = přítomen) + souhrn
+function exportPopCsv() {
+  const rokove = popZaznamy.filter(z => z.datum && new Date(z.datum).getFullYear() === popRok)
+    .sort((a, b) => a.datum - b.datum);
+  // členové: aktuální seznam + kdo byl na POP a už v seznamu není
+  const lide = adresar.map(c => ({ id: c.id, jmeno: c.jmeno }));
+  rokove.forEach(z => z.ucast.forEach(u => {
+    if (!lide.some(c => (u.id && c.id === u.id) || c.jmeno === u.jmeno)) lide.push({ id: u.id, jmeno: u.jmeno });
+  }));
+  const byl = (z, c) => z.ucast.some(u => (u.id && u.id === c.id) || u.jmeno === c.jmeno);
+
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [["Datum", "Čas", "Téma", "Co se dělalo", "Délka (h)", "Počet přítomných", "Účast odeslal", ...lide.map(c => c.jmeno)]];
+  rokove.forEach(z => {
+    const d = new Date(z.datum);
+    rows.push([
+      d.toLocaleDateString("cs-CZ"), d.toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" }),
+      z.tema, z.popis, z.delka ? String(z.delka).replace(".", ",") : "", z.ucast.length, z.zapsalJmeno,
+      ...lide.map(c => (byl(z, c) ? "✓" : ""))
+    ]);
+  });
+  rows.push([]);
+  rows.push(["Souhrn", "", "", "", "", "", "Počet POP", ...lide.map(c => rokove.filter(z => byl(z, c)).length)]);
+  rows.push(["", "", "", "", "", "", "Účast %", ...lide.map(c => rokove.length ? Math.round(rokove.filter(z => byl(z, c)).length / rokove.length * 100) + " %" : "")]);
+
+  const csv = "﻿" + rows.map(r => r.map(q).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `pop-${popRok}.csv`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -1926,6 +2276,20 @@ function bindEvents() {
   window.addEventListener("online", flushPdFronta);
 
   $("#pdForm").addEventListener("submit", onPdSubmit);
+  $("#popForm").addEventListener("submit", onPopSubmit);
+  $("#popClenove").addEventListener("change", updatePopPocet);
+  $("#btnPopVsichni").addEventListener("click", () => {
+    const all = $$("#popClenove input");
+    const zapnout = all.some(i => !i.checked);
+    all.forEach(i => { i.checked = zapnout; });
+    updatePopPocet();
+  });
+  $("#popList").addEventListener("click", onPopAction);
+  $("#popSearch").addEventListener("input", () => renderPop());
+  $("#popRok").addEventListener("change", e => { popRok = Number(e.target.value); renderPop(); });
+  $$("[data-pop-tab]").forEach(b => b.addEventListener("click", () => { popTab = b.dataset.popTab; renderPop(); }));
+  $("#btnPopCsv").addEventListener("click", exportPopCsv);
+  window.addEventListener("online", flushPopFronta);
   $("#kontaktForm").addEventListener("submit", onKontaktAdd);
   $("#btnNahledStop").addEventListener("click", () => stopNahled());
   $("#kontaktAdminList").addEventListener("click", onKontaktAction);
