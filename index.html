@@ -227,13 +227,13 @@
   <!-- POHOTOVOST – zápis do hotovosti po hodinách (CAS 20, DA po aktivaci) -->
   <section class="view" data-view="pohotovost">
     <div class="hot-nav">
-      <button type="button" class="btn btn-small" id="btnHotPred" aria-label="Předchozí týden">‹</button>
-      <strong id="hotTydenNazev"></strong>
-      <button type="button" class="btn btn-small" id="btnHotDal" aria-label="Další týden">›</button>
+      <button type="button" class="btn btn-small" id="btnHotPred" aria-label="Předchozí měsíc">‹</button>
+      <strong id="hotMesicNazev"></strong>
+      <button type="button" class="btn btn-small" id="btnHotDal" aria-label="Další měsíc">›</button>
     </div>
-    <div class="list" id="hotTyden"></div>
-    <p class="muted small hot-legenda">Tečky: velitel, strojník, hasiči 1–4 (obsazeno kdykoli během dne). Štítek: nejlepší obsazení během dne.</p>
-    <a class="btn hot-hodiny-btn" href="#hodiny">⏱️ Moje hodiny</a>
+    <div class="hot-mesic" id="hotMesic"></div>
+    <p class="muted small hot-legenda">Pruh = 24 hodin dne na CAS 20: <i class="s-ok"></i> 1+3 a víc <i class="s-wa"></i> neúplné <i class="s-ko"></i> bez velitele / strojníka <i class="s-nic"></i> nikdo <i class="s-pop"></i> POP</p>
+    <a class="btn hot-hodiny-btn" href="#hodiny">⏱️ Hodiny</a>
   </section>
 
   <section class="view" data-view="pohotovost-den">

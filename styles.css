@@ -489,11 +489,10 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 /* ---------- Pohotovost ---------- */
 .hot-card { display: block; text-decoration: none; color: inherit; margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
 .hot-vuz + .hot-vuz { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.hot-vuz-hlava { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-bottom: 4px; }
-.hot-vuz-hlava h3 { margin: 0; flex: 1; }
+.hot-vuz-hlava { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.hot-vuz-hlava h3, .hot-vuz-hlava strong { margin: 0; flex: 1; }
 .hot-radek { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 14px; }
 .hot-radek > span:last-child { text-align: right; }
-.hot-ted { font-weight: 700; }
 .hot-volno { color: var(--muted); font-style: italic; font-size: 14px; }
 .hot-zitra { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
 .hot-odkaz { font-weight: 700; font-size: 14px; color: var(--muted); }
@@ -501,43 +500,65 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .hot-ok { background: rgba(67, 160, 71, .18); color: #66bb6a; }
 .hot-wa { background: rgba(245, 166, 35, .18); color: #f5a623; }
 .hot-ko { background: rgba(229, 57, 53, .18); color: #ef5350; }
-.hot-da { background: rgba(66, 133, 244, .18); color: #64a0ff; margin-right: 4px; }
+.hot-nic { background: var(--line); color: var(--muted); }
+.hot-pop { background: rgba(141, 110, 99, .25); color: #c8a497; }
+/* barvy hodin */
+.s-ok { background: #43a047; } .s-wa { background: #f5a623; } .s-ko { background: #e53935; }
+.s-nic { background: var(--line); } .s-pop { background: #8d6e63; }
+.hot-pruh { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 1px; height: 14px; border-radius: 4px; overflow: hidden; }
+.hot-pruh i { display: block; position: relative; }
+.hot-pruh i.is-ted { outline: 2px solid var(--text); outline-offset: -2px; }
+.hot-vuz .hot-pruh { margin-top: 8px; }
+.hot-pruh-osa { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 2px; }
+.hot-legenda { margin: 10px 2px; line-height: 1.9; }
+.hot-legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin: 0 2px 0 6px; }
 .hot-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.hot-nav strong { font-size: 16px; }
-.hot-den { display: grid; grid-template-columns: 1fr auto auto 18px; gap: 10px; align-items: center; }
-.hot-den.is-dnes { border-color: rgba(66, 133, 244, .6); }
-.hot-den-nazev { font-weight: 700; }
-.hot-den-stav { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.hot-den-stav small { color: var(--muted); font-size: 11px; }
-.row > span.hot-teckky, .hot-teckky { display: flex; flex-direction: row; flex: none; gap: 3px; }
-.hot-teckky i { flex: none; }
-.hot-teckky i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
-.hot-teckky i.f { background: #43a047; }
-.hot-zamek { font-size: 13px; opacity: .7; }
-.hot-legenda { margin: 10px 2px; }
+.hot-nav strong { font-size: 16px; text-align: center; }
+/* měsíc */
+.hot-mesic { background: var(--card); border-radius: var(--radius); padding: 6px 10px; }
+.hot-mden { display: grid; grid-template-columns: 50px minmax(0, 1fr) 40px; gap: 8px; align-items: center; padding: 5px 0; text-decoration: none; color: inherit; border-top: 1px solid var(--line); }
+.hot-mden-osa { border-top: 0; padding: 0; }
+.hot-mden-osa .hot-pruh-osa { margin: 0; }
+.hot-mden-nazev { font-size: 13px; font-weight: 700; }
+.hot-mden.is-vikend .hot-mden-nazev { color: #ef9a9a; }
+.hot-mden.is-dnes { background: rgba(66, 133, 244, .14); border-radius: 6px; }
+.hot-mden-zn { font-size: 11px; text-align: right; white-space: nowrap; }
+.hot-da-zn { color: #64a0ff; font-size: 10px; margin-left: 2px; }
 .hot-hodiny-btn { display: flex; justify-content: center; text-decoration: none; margin-top: 8px; }
+/* den – časová osa */
 .hot-info { margin: 0 2px 12px; }
-.hot-vuz-karta { margin-bottom: 14px; }
-.hot-pozice { padding: 10px 0; border-top: 1px solid var(--line); }
-.hot-pozice:first-of-type { border-top: 0; }
-.hot-pozice-hlava { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.hot-pozice-nazev { font-weight: 700; color: var(--muted); font-size: 14px; }
-.hot-zapis { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; }
-.hot-zapis.is-moje strong { color: #66bb6a; }
-.hot-form { margin-top: 8px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.hot-vuz-karta { margin-bottom: 12px; padding: 12px 10px; }
+.hot-osa { display: grid; grid-template-columns: 54px repeat(24, minmax(0, 1fr)); row-gap: 4px; align-items: stretch; }
+.hot-osa-lb { font-size: 11px; font-weight: 700; color: var(--muted); align-self: center; white-space: nowrap; }
+.hot-osa-tick { font-size: 9px; color: var(--muted); padding-left: 1px; }
+.hot-osa-tick.h6 { border-left: 1px solid var(--line); }
+.hot-prazdne { height: 28px; padding: 0; border: 0; border-left: 1px dashed var(--line); background: transparent; cursor: pointer; }
+.hot-prazdne.h6 { border-left: 1px solid var(--line); }
+.hot-prazdne:hover, .hot-prazdne:active { background: var(--line); }
+.hot-bar { height: 28px; min-width: 0; margin: 0 1px; padding: 0 4px; border: 0; border-radius: 6px; background: rgba(66, 133, 244, .30); color: var(--text); font: inherit; font-size: 11px; font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.hot-bar.is-moje { background: rgba(67, 160, 71, .38); }
+.hot-bar.is-pop { background: rgba(141, 110, 99, .45); text-align: center; padding: 0; text-overflow: clip; font-size: 10px; }
+.hot-osa-stav { height: 8px; margin-top: 2px; align-self: center; }
+.hot-panel { margin: -4px 0 12px; border: 1px solid rgba(66, 133, 244, .5); }
+.hot-panel h3 { margin: 0 0 6px; }
+.hot-panel p { margin: 4px 0; }
+.hot-akce { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 4px 0 6px; }
+.hot-form { display: flex; flex-direction: column; gap: 8px; }
 .hot-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .hot-form select, .hot-form input { padding: 9px; font: inherit; font-size: 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 .hot-form-cas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.hot-form-btns { display: flex; gap: 8px; }
-.hot-da-ovl { display: flex; justify-content: center; margin-bottom: 14px; }
+.hot-form-btns { display: flex; gap: 8px; margin-top: 4px; }
+/* hodiny */
 #hodinyRok, #hodinyMesic { padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-weight: 700; }
 .hodiny-souhrn { text-align: center; margin-bottom: 12px; }
 .hodiny-velke { font-size: 34px; font-weight: 800; }
+.hodiny-funkce { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.hodiny-funkce b { color: var(--text); }
 .hodiny-radek { display: flex; justify-content: space-between; }
 .hodiny-radek span { display: inline-block; }
 .hodiny-radek span::first-letter { text-transform: uppercase; }
+.hodiny-nadpis { margin: 22px 2px 10px; font-size: 17px; }
 .hodiny-tab { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
-.hodiny-tab th, .hodiny-tab td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.hodiny-tab th, .hodiny-tab td { padding: 8px 5px; border-bottom: 1px solid var(--line); text-align: right; }
 .hodiny-tab th:first-child, .hodiny-tab td:first-child { text-align: left; }
 .hodiny-tab tfoot td { border-bottom: 0; }
-.hodiny-nadpis { margin: 22px 2px 10px; font-size: 17px; }

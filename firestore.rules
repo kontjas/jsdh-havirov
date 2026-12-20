@@ -209,6 +209,8 @@ service cloud.firestore {
         && denOk(request.resource.data.datum, request.resource.data.den)
         && request.resource.data.vuz in ['cas', 'da']
         && request.resource.data.pozice in ['velitel', 'strojnik', 'hasic1', 'hasic2', 'hasic3', 'hasic4']
+        && (request.resource.data.vuz == 'cas'
+            || request.resource.data.pozice in ['velitel', 'strojnik', 'hasic1', 'hasic2'])
         && request.resource.data.uid is string && request.resource.data.uid.size() <= 128
         && request.resource.data.jmeno is string
         && request.resource.data.jmeno.size() > 0 && request.resource.data.jmeno.size() <= 100
@@ -237,6 +239,17 @@ service cloud.firestore {
       allow write: if canSeePop()
         && request.resource.data.keys().hasOnly(['aktivni', 'zmenil', 'zmeneno'])
         && request.resource.data.aktivni is bool
+        && request.resource.data.zmenil == request.auth.token.email
+        && request.resource.data.zmeneno == request.time;
+    }
+
+    // POP bloky v pohotovosti pro konkrétní den (id = datum) – označuje správce / velitel jednotky
+    match /pohotovostPop/{datum} {
+      allow read: if isMember();
+      allow write: if canSeePop()
+        && request.resource.data.keys().hasOnly(['bloky', 'zmenil', 'zmeneno'])
+        && request.resource.data.bloky is list
+        && request.resource.data.bloky.size() <= 8
         && request.resource.data.zmenil == request.auth.token.email
         && request.resource.data.zmeneno == request.time;
     }
