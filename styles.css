@@ -562,3 +562,13 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .hodiny-tab th, .hodiny-tab td { padding: 8px 5px; border-bottom: 1px solid var(--line); text-align: right; }
 .hodiny-tab th:first-child, .hodiny-tab td:first-child { text-align: left; }
 .hodiny-tab tfoot td { border-bottom: 0; }
+
+/* ---------- Nová událost (výjezd) ---------- */
+.udalost-card { margin: 0 0 14px; padding: 14px 16px; border-radius: 14px; background: #b71c1c; color: #fff; border: 2px solid #ff5252; animation: udalost-blik 1.2s ease-in-out 4; }
+.udalost-hlava { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.udalost-nova { font-weight: 800; letter-spacing: .5px; font-size: 14px; }
+.udalost-cas { font-size: 13px; opacity: .85; white-space: nowrap; }
+.udalost-typ { font-size: 24px; font-weight: 800; margin-top: 6px; }
+.udalost-podtyp { font-size: 14px; opacity: .85; }
+.udalost-popis { margin: 8px 0 0; font-size: 16px; line-height: 1.4; }
+@keyframes udalost-blik { 50% { border-color: #fff; } }

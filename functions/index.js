@@ -3,10 +3,13 @@
 //   • změna stavu techniky  → všichni členové se zapnutými oznámeními
 //   • zápis použití DP      → technici chemické služby
 //   • každý den v 6:00      → všichni: je dnes obsazená hotovost?
+//   • výjezdový e-mail      → událost na úvodní stranu (přes skript Gmailu)
 //  Neobsahuje žádná tajná data; tokeny zařízení jsou ve Firestore.
 // =====================================================================
 const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onRequest } = require("firebase-functions/v2/https");
+const crypto = require("crypto");
 const { setGlobalOptions } = require("firebase-functions/v2");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
@@ -146,4 +149,78 @@ exports.ranniHotovost = onSchedule({ schedule: "0 6 * * *", timeZone: "Europe/Pr
   const seznam = await tokeny();
   await posli(seznam, { title, body, tag: `hotovost-${datum}`, renotify: "1", url: `./#pohotovost-den/${datum}` });
   console.log(`Ranní hotovost ${datum}: ${title} → ${seznam.length} zařízení`);
+});
+
+// ---------------------------------------------------------------------
+// Výjezdový e-mail z KOPIS → událost na úvodní straně aplikace.
+// Volá ji skript Google ve schránce podporajsdh@gmail.com. Klíč zná jen
+// ten skript; tady je uložený pouze jeho otisk (SHA-256).
+// Ukládá se jen typ, popis „CO SE STALO“, čas a číslo události –
+// adresa ani oznamovatel se neukládají.
+// ---------------------------------------------------------------------
+const KLIC_OTISK = "4e73109d1aed9ee9788c1d79bebdde1ed944515af6b5e283219e969398a55301";
+const TYPY_UDALOSTI = [
+  [/^PO[ZŽ][AÁ]R/i, "Požár"],
+  [/^DOPRAVN[IÍ] NEHODA/i, "Dopravní nehoda"],
+  [/^TECHNICK[AÁ] POMOC/i, "Technická pomoc"],
+  [/^[UÚ]NIK NEBEZPE[CČ]N[YÝ]CH L[AÁ]TEK/i, "Únik nebezpečných látek"],
+  [/^ZRAN[EĚ]N[IÍ]|^ZÁCHRANA|^ZACHRANA/i, "Záchrana osob"],
+  [/^PLANÝ POPLACH|^PLANY POPLACH/i, "Planý poplach"]
+];
+
+function rozeberUdalost(text) {
+  const radky = String(text).replace(/\r/g, "").split("\n").map(r => r.trim());
+  const iAdresa = radky.findIndex(r => /^Adresa ud[aá]losti/i.test(r));
+  let kategorie = "";
+  for (let i = (iAdresa >= 0 ? iAdresa : radky.length) - 1; i >= 0; i--) {
+    if (radky[i]) { kategorie = radky[i]; break; }
+  }
+  const [hlavni, ...zbytek] = kategorie.split(/\s+-\s+/);
+  const nalez = TYPY_UDALOSTI.find(([re]) => re.test(hlavni || ""));
+  const typ = nalez ? nalez[1] : "Jiná událost";
+  const podtyp = (nalez ? zbytek.join(" – ") : kategorie).toLowerCase();
+
+  const iCo = radky.findIndex(r => /^CO SE STALO:/i.test(r));
+  let popis = "";
+  if (iCo >= 0) {
+    const casti = [radky[iCo].replace(/^CO SE STALO:\s*/i, "")];
+    for (let i = iCo + 1; i < radky.length; i++) {
+      if (/^[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ .]{3,}:/.test(radky[i])) break;
+      casti.push(radky[i]);
+    }
+    popis = casti.join(" ").replace(/\s+/g, " ").trim();
+  }
+  const cislo = (String(text).match(/Ud[aá]lost [cč]\.\s*(\d+)/i) || [])[1] || "";
+  const m = String(text).match(/(\d{1,2})\.(\d{1,2})\.(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})/);
+  let cas = null;
+  if (m) {
+    // čas v e-mailu je pražský – převod na UTC přes posun Europe/Prague
+    const utc = Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +m[6]);
+    const praha = new Date(new Date(utc).toLocaleString("en-US", { timeZone: "Europe/Prague" }));
+    const posun = praha.getTime() - new Date(new Date(utc).toLocaleString("en-US", { timeZone: "UTC" })).getTime();
+    cas = new Date(utc - posun);
+  }
+  return { typ, podtyp: podtyp.slice(0, 120), popis: popis.slice(0, 1000), cislo, cas };
+}
+
+exports.prijemUdalosti = onRequest({ cors: false }, async (req, res) => {
+  if (req.method !== "POST") { res.status(405).send("POST"); return; }
+  const { klic, text, prijato, test } = req.body || {};
+  const otisk = crypto.createHash("sha256").update(String(klic || "")).digest("hex");
+  if (otisk.length !== KLIC_OTISK.length || !crypto.timingSafeEqual(Buffer.from(otisk), Buffer.from(KLIC_OTISK))) {
+    res.status(403).send("klic"); return;
+  }
+  if (!text || String(text).length > 20000) { res.status(400).send("text"); return; }
+  const u = rozeberUdalost(text);
+  if (!u.popis && u.typ === "Jiná událost") { res.status(200).json({ ok: false, duvod: "neni-udalost" }); return; }
+  const prijatoD = prijato ? new Date(prijato) : new Date();
+  const cas = u.cas && Math.abs(u.cas - prijatoD) < 6 * 3600 * 1000 ? u.cas : prijatoD;
+  if (test) { res.status(200).json({ ok: true, test: true, ...u, cas: cas.toISOString() }); return; }
+  const id = u.cislo || crypto.createHash("sha1").update(String(text)).digest("hex").slice(0, 20);
+  await db.collection("udalosti").doc(id).set({
+    typ: u.typ, podtyp: u.podtyp, popis: u.popis, cislo: u.cislo,
+    cas, prijato: new Date()
+  });
+  console.log(`Událost ${id}: ${u.typ}`);
+  res.status(200).json({ ok: true, id });
 });
