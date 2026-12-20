@@ -99,6 +99,8 @@
 
     <a class="fleet" href="#vozidla" id="fleetStatus" hidden></a>
 
+    <a class="hot-card" href="#pohotovost" id="hotCard" hidden></a>
+
     <div class="notif-card" id="notifCard" hidden>
       <span class="notif-ico" id="notifIco">🔔</span>
       <div class="notif-text">
@@ -116,6 +118,7 @@
       <a class="tile" href="#dzp"><span class="tile-ico">📘</span>DZP &amp; HK</a>
       <a class="tile" href="#kontakty"><span class="tile-ico">📞</span>KOPIS a kontakty</a>
       <a class="tile" href="#prodychani"><span class="tile-ico"><img class="tile-img" src="./dychaci-pristroj.svg" alt=""></span>Použití DP</a>
+      <a class="tile" href="#pohotovost"><span class="tile-ico">🕒</span>Pohotovost</a>
       <a class="tile" href="#pop"><span class="tile-ico">📚</span>POP</a>
       <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
       <a class="tile tile-admin" href="#clenove" id="tileAdmin" hidden><span class="tile-ico">👥</span>Správa členů</a>
@@ -219,6 +222,37 @@
       <a class="btn btn-small" data-ext="portAll" href="#">Otevřít v prohlížeči ↗</a>
     </div>
     <iframe data-src-key="portAll" title="Port.all" loading="lazy"></iframe>
+  </section>
+
+  <!-- POHOTOVOST – zápis do hotovosti po hodinách (CAS 20, DA po aktivaci) -->
+  <section class="view" data-view="pohotovost">
+    <div class="hot-nav">
+      <button type="button" class="btn btn-small" id="btnHotPred" aria-label="Předchozí týden">‹</button>
+      <strong id="hotTydenNazev"></strong>
+      <button type="button" class="btn btn-small" id="btnHotDal" aria-label="Další týden">›</button>
+    </div>
+    <div class="list" id="hotTyden"></div>
+    <p class="muted small hot-legenda">Tečky: velitel, strojník, hasiči 1–4 (obsazeno kdykoli během dne). Štítek: nejlepší obsazení během dne.</p>
+    <a class="btn hot-hodiny-btn" href="#hodiny">⏱️ Moje hodiny</a>
+  </section>
+
+  <section class="view" data-view="pohotovost-den">
+    <div id="hotDen"></div>
+  </section>
+
+  <section class="view" data-view="hodiny">
+    <div class="hot-nav">
+      <select id="hodinyRok" aria-label="Rok"></select>
+    </div>
+    <div id="hodinyMoje"></div>
+    <div id="hodinyVse" hidden>
+      <h3 class="hodiny-nadpis">Hodiny všech členů</h3>
+      <div class="pd-filtr">
+        <select id="hodinyMesic" aria-label="Měsíc"></select>
+        <button type="button" class="btn btn-small" id="btnHodinyCsv">⬇️ Excel (celý rok)</button>
+      </div>
+      <div id="hodinyTabulka"></div>
+    </div>
   </section>
 
   <!-- POP – pravidelná odborná příprava: historie a docházka (vidí každý člen) -->

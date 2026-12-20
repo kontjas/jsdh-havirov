@@ -591,6 +591,9 @@ const ROUTES = {
   "prodychani-prehled": { title: "Přehled použití DP", parent: "#prodychani", prodychani: true },
   pop:        { title: "POP",             parent: "", popPrehled: true },
   "pop-novy": { title: "Zapsat POP",      parent: "#pop" },
+  pohotovost: { title: "Pohotovost",      parent: "" },
+  "pohotovost-den": { title: "Pohotovost", parent: "#pohotovost" },
+  hodiny:     { title: "Hodiny pohotovosti", parent: "#pohotovost" },
   clenove:  { title: "Správa členů",     parent: "", admin: true },
   obsah:     { title: "Správa obsahu",    parent: "", admin: true }
 };
@@ -655,10 +658,14 @@ function route() {
   if (key === "pop") { subscribePop(); subscribeAdresar(); renderPop(); }
   else unsubscribePop();
   if (key === "pop-novy") prepPopForm();
+  if (key === "pohotovost") renderHotTyden();
+  if (key !== "pohotovost-den") hotForm = null;
+  if (key === "hodiny") prepHodiny();
   if (key === "clenove") loadMembers();
   if (key === "obsah") renderObsahAdmin();
 
   showView(key);
+  if (key === "pohotovost-den") { subscribeAdresar(); renderHotDen(); }
   window.scrollTo(0, 0);
 }
 
@@ -700,8 +707,8 @@ function setUser(u) {
   if (u) localStorage.setItem(MEMBER_KEY, JSON.stringify(u));
   else localStorage.removeItem(MEMBER_KEY);
   setUserInfo();
-  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); obnovOznameni(); }
-  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeAdresar(); }
+  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); obnovOznameni(); subscribeHot(); }
+  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeHot(); unsubscribeAdresar(); }
   renderObsah();
 }
 
@@ -1115,6 +1122,8 @@ function subscribeAdresar() {
     if (currentRouteKey() === "prodychani-prehled") renderPd();
     if (currentRouteKey() === "pop-novy") renderPopClenove();
     if (currentRouteKey() === "pop") renderPop();
+    if (currentRouteKey() === "pohotovost-den" && hotForm) renderHotDen();
+    if (currentRouteKey() === "hodiny") renderHodiny();
   }, err => console.warn("Adresář nelze načíst:", err));
 }
 
@@ -1863,6 +1872,458 @@ function exportPopCsv() {
 }
 
 // ---------------------------------------------------------------------
+// Pohotovost (hotovost) – zápis po celých hodinách
+//   CAS 20 vždy, DA jen ve dny, které aktivuje správce / velitel jednotky.
+//   Člen se zapisuje a odepisuje sám jen do 23:59 předchozího dne,
+//   pak je den zamčený a mění ho jen správce a velitel jednotky.
+// ---------------------------------------------------------------------
+const HOT_VOZY = [["cas", "CAS 20"], ["da", "DA"]];
+const HOT_POZICE = [
+  ["velitel", "Velitel"], ["strojnik", "Strojník"],
+  ["hasic1", "Hasič 1"], ["hasic2", "Hasič 2"], ["hasic3", "Hasič 3"], ["hasic4", "Hasič 4"]
+];
+const HOT_DOPREDU = 28; // dní dopředu
+const HOT_ZPET = 14;    // dní zpět v přehledu týdne
+let hotZapisy = [];
+let hotDA = {};
+let hotNacteno = false;
+let hotUnsub = null;
+let hotDAUnsub = null;
+let hotTyden = 0;        // posun týdne od aktuálního
+let hotForm = null;      // { vuz, pozice } otevřený formulář v detailu dne
+let hodinyRok = new Date().getFullYear();
+let hodinyMesic = new Date().getMonth();
+let hodinyData = null;   // načtené zápisy pro hodiny
+
+const pad2 = n => String(n).padStart(2, "0");
+const dStr = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const dZ = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const dPlus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dnes = () => dStr(new Date());
+
+function canRidit() { return canSeePop(); } // správce nebo velitel jednotky
+
+function smiPozici(u, pozice) {
+  const f = funkceOf(u);
+  if (pozice === "velitel") return f.includes("velitel-druzstva") || f.includes("velitel-jednotky");
+  if (pozice === "strojnik") return f.includes("strojnik");
+  return true;
+}
+
+// Den je pro běžného člena otevřený do 23:59 předchozího dne
+function denOtevreny(datum) {
+  const zitra = dStr(dPlus(new Date(), 1));
+  const max = dStr(dPlus(new Date(), HOT_DOPREDU));
+  return datum >= zitra && datum <= max;
+}
+
+function vozNazev(v) { return (HOT_VOZY.find(x => x[0] === v) || [v, v])[1]; }
+function pozNazev(p) { return (HOT_POZICE.find(x => x[0] === p) || [p, p])[1]; }
+function casText(z) { return `${z.od}–${z.do} h`; }
+
+// ---- Načítání
+function subscribeHot() {
+  if (hotUnsub || !fb || !state.user) return;
+  const { fsMod, db } = fb;
+  const od = dStr(dPlus(new Date(), -HOT_ZPET - 7));
+  const q = fsMod.query(fsMod.collection(db, "pohotovost"), fsMod.where("datum", ">=", od));
+  hotUnsub = fsMod.onSnapshot(q, snap => {
+    hotZapisy = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    hotNacteno = true;
+    renderHotVse();
+  }, err => { console.warn("Pohotovost nelze načíst:", err); hotNacteno = true; renderHotVse(); });
+  hotDAUnsub = fsMod.onSnapshot(fsMod.collection(db, "pohotovostDA"), snap => {
+    hotDA = {};
+    snap.docs.forEach(d => { if (d.data().aktivni) hotDA[d.id] = true; });
+    renderHotVse();
+  }, err => console.warn("Aktivace DA nelze načíst:", err));
+}
+
+function unsubscribeHot() {
+  if (hotUnsub) { hotUnsub(); hotUnsub = null; }
+  if (hotDAUnsub) { hotDAUnsub(); hotDAUnsub = null; }
+  hotZapisy = []; hotDA = {}; hotNacteno = false; hodinyData = null;
+}
+
+function renderHotVse() {
+  renderHotCard();
+  const k = currentRouteKey();
+  if (k === "pohotovost") renderHotTyden();
+  if (k === "pohotovost-den") renderHotDen();
+}
+
+// ---- Obsazení
+function zapisyDne(datum, vuz) {
+  return hotZapisy.filter(z => z.datum === datum && (!vuz || z.vuz === vuz))
+    .sort((a, b) => a.od - b.od);
+}
+
+function stavVHodine(zapisy, h) {
+  const ted = zapisy.filter(z => z.od <= h && h < z.do);
+  const V = ted.some(z => z.pozice === "velitel");
+  const S = ted.some(z => z.pozice === "strojnik");
+  const H = new Set(ted.filter(z => z.pozice.startsWith("hasic")).map(z => z.pozice)).size;
+  return { V, S, H, n: ted.length };
+}
+
+function stavInfo({ V, S, H, n }) {
+  if (!n) return { cls: "ko", text: "nikdo", rank: 0 };
+  if (!S) return { cls: "ko", text: "bez strojníka", rank: 1 };
+  if (!V) return { cls: "ko", text: "bez velitele", rank: 1 };
+  if (H < 2) return { cls: "wa", text: `1+${1 + H}`, rank: 2 + H };
+  return { cls: "ok", text: `1+${1 + H}`, rank: 4 + H };
+}
+
+// nejlepší obsazení během dne (+ v kolik hodin)
+function stavDne(datum, vuz) {
+  const z = zapisyDne(datum, vuz);
+  let best = stavInfo({ n: 0 }), hodiny = [];
+  for (let h = 0; h < 24; h++) {
+    const s = stavInfo(stavVHodine(z, h));
+    if (s.rank > best.rank) { best = s; hodiny = [h]; }
+    else if (s.rank === best.rank && s.rank > 0) hodiny.push(h);
+  }
+  const rozsah = hodiny.length ? `${hodiny[0]}–${hodiny[hodiny.length - 1] + 1} h` : "";
+  return { ...best, rozsah };
+}
+
+// ---- Hlavní obrazovka: aktuální obsazení
+function renderHotCard() {
+  const card = $("#hotCard");
+  if (!card) return;
+  if (!state.user || !hotNacteno) { card.hidden = true; return; }
+  card.hidden = false;
+  const datum = dnes();
+  const h = new Date().getHours();
+  const vozy = HOT_VOZY.filter(([v]) => v === "cas" || hotDA[datum]);
+  const zitra = dStr(dPlus(new Date(), 1));
+  const zs = stavDne(zitra, "cas");
+
+  card.href = `#pohotovost-den/${datum}`;
+  card.innerHTML = vozy.map(([v, nazev]) => {
+    const z = zapisyDne(datum, v);
+    const s = stavInfo(stavVHodine(z, h));
+    return `
+      <div class="hot-vuz">
+        <div class="hot-vuz-hlava"><strong>${nazev} teď</strong><span class="hot-pill hot-${s.cls}">${s.text}</span></div>
+        ${HOT_POZICE.map(([p, pn]) => {
+          const lide = z.filter(x => x.pozice === p);
+          return `<div class="hot-radek"><span class="muted">${pn}</span><span>${lide.length
+            ? lide.map(x => `<span class="${x.od <= h && h < x.do ? "hot-ted" : "muted"}">${escapeHtml(x.jmeno)} ${x.od}–${x.do}</span>`).join(", ")
+            : `<span class="hot-volno">volno</span>`}</span></div>`;
+        }).join("")}
+      </div>`;
+  }).join("") + `
+    <div class="hot-zitra">${zs.cls === "ko"
+      ? `<span class="hot-pill hot-ko">Zítra ${zs.text}</span>`
+      : `<span class="hot-pill hot-${zs.cls}">Zítra ${zs.text}</span>`}<span class="hot-odkaz">Pohotovost ›</span></div>`;
+}
+
+// ---- Přehled týdne
+function renderHotTyden() {
+  if (!$("#hotTyden")) return;
+  const t = new Date();
+  const pondeli = dPlus(t, -((t.getDay() + 6) % 7) + hotTyden * 7);
+  const nedele = dPlus(pondeli, 6);
+  $("#hotTydenNazev").textContent = `${pondeli.getDate()}. ${pondeli.getMonth() + 1}. – ${nedele.getDate()}. ${nedele.getMonth() + 1}.`;
+  $("#btnHotPred").disabled = hotTyden <= -2;
+  $("#btnHotDal").disabled = hotTyden >= 4;
+  if (!hotNacteno) { $("#hotTyden").innerHTML = `<div class="center-box"><div class="spinner"></div></div>`; return; }
+  const dnesS = dnes();
+  $("#hotTyden").innerHTML = [0, 1, 2, 3, 4, 5, 6].map(i => {
+    const d = dPlus(pondeli, i);
+    const datum = dStr(d);
+    const z = zapisyDne(datum, "cas");
+    const s = stavDne(datum, "cas");
+    const ja = zapisyDne(datum).some(x => x.uid === state.user.uid);
+    const zamceno = datum < dnesS || (datum === dnesS);
+    return `
+      <a class="row hot-den${datum === dnesS ? " is-dnes" : ""}" href="#pohotovost-den/${datum}">
+        <span class="hot-den-nazev">${DNY[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}.${ja ? ` <span title="Jste zapsán">👤</span>` : ""}</span>
+        <span class="hot-teckky">${HOT_POZICE.map(([p]) => `<i class="${z.some(x => x.pozice === p) ? "f" : ""}"></i>`).join("")}</span>
+        <span class="hot-den-stav">${hotDA[datum] ? `<span class="hot-pill hot-da">DA</span>` : ""}<span class="hot-pill hot-${s.cls}">${s.text}</span>${s.rozsah && s.cls !== "ko" ? `<small>${s.rozsah}</small>` : ""}</span>
+        ${zamceno ? `<span class="hot-zamek" title="Uzavřeno">🔒</span>` : `<span class="row-arrow">›</span>`}
+      </a>`;
+  }).join("");
+}
+
+// ---- Detail dne
+function renderHotDen() {
+  const box = $("#hotDen");
+  if (!box) return;
+  const [, arg] = location.hash.replace(/^#/, "").split("/");
+  const datum = /^\d{4}-\d{2}-\d{2}$/.test(arg || "") ? arg : dnes();
+  const d = dZ(datum);
+  const DNY_PLNE = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"];
+  setTitle(`${DNY_PLNE[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}.`.replace(/^./, c => c.toUpperCase()));
+  if (!hotNacteno) { box.innerHTML = `<div class="center-box"><div class="spinner"></div></div>`; return; }
+
+  const u = ucet();
+  const ridi = canRidit();
+  const otevreny = denOtevreny(datum);
+  const info = ridi
+    ? (otevreny ? "" : `<p class="muted small hot-info">🔒 Pro členy uzavřeno. Jako ${u.role === "admin" ? "správce" : "velitel jednotky"} můžete zápisy upravovat.</p>`)
+    : (otevreny ? `<p class="muted small hot-info">Zapsat se nebo odepsat můžete do ${dPlus(d, -1).getDate()}. ${dPlus(d, -1).getMonth() + 1}. 23:59.</p>`
+      : `<p class="muted small hot-info">🔒 ${datum < dStr(dPlus(new Date(), 1)) ? "Den je uzavřený." : "Zapisovat lze nejvýš 4 týdny dopředu."} Změny dělá správce nebo velitel jednotky.</p>`);
+
+  const vozy = HOT_VOZY.filter(([v]) => v === "cas" || hotDA[datum]);
+  box.innerHTML = info + vozy.map(([v, nazev]) => {
+    const z = zapisyDne(datum, v);
+    const s = stavDne(datum, v);
+    return `
+      <div class="text-card hot-vuz-karta" data-vuz="${v}">
+        <div class="hot-vuz-hlava"><h3>${nazev}</h3><span class="hot-pill hot-${s.cls}">${s.text}</span>${s.rozsah && s.cls !== "ko" ? `<small class="muted">${s.rozsah}</small>` : ""}</div>
+        ${HOT_POZICE.map(([p, pn]) => {
+          const lide = z.filter(x => x.pozice === p);
+          const muzeSe = (ridi || (otevreny && smiPozici(u, p)));
+          const formTady = hotForm && hotForm.vuz === v && hotForm.pozice === p;
+          return `
+          <div class="hot-pozice" data-pozice="${p}">
+            <div class="hot-pozice-hlava">
+              <span class="hot-pozice-nazev">${pn}</span>
+              ${muzeSe && !formTady ? `<button type="button" class="btn btn-small" data-hot-act="form">＋ ${ridi ? "Zapsat" : "Zapsat se"}</button>` : ""}
+            </div>
+            ${lide.map(x => {
+              const moje = x.uid === state.user.uid;
+              const smaze = ridi || (moje && otevreny);
+              return `<div class="hot-zapis${moje ? " is-moje" : ""}" data-hot-id="${escapeHtml(x.id)}">
+                <span><strong>${moje ? "Vy" : escapeHtml(x.jmeno)}</strong> · ${casText(x)}${x.poznamka ? ` · <span class="muted">${escapeHtml(x.poznamka)}</span>` : ""}</span>
+                ${smaze ? `<button type="button" class="btn btn-small btn-danger" data-hot-act="smazat">${moje ? "Odepsat" : "Odebrat"}</button>` : ""}
+              </div>`;
+            }).join("")}
+            ${!lide.length && !formTady ? `<div class="hot-volno">volno</div>` : ""}
+            ${formTady ? hotFormHtml(datum, ridi) : ""}
+          </div>`;
+        }).join("")}
+      </div>`;
+  }).join("") + (ridi ? `
+      <div class="hot-da-ovl">
+        ${hotDA[datum]
+          ? `<button type="button" class="btn" data-hot-act="da-off">DA na tento den deaktivovat</button>`
+          : `<button type="button" class="btn" data-hot-act="da-on">🚐 Aktivovat DA na tento den</button>`}
+      </div>` : "");
+}
+
+function hotFormHtml(datum, ridi) {
+  const hodOd = Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === 6 ? " selected" : ""}>${h}:00</option>`).join("");
+  const hodDo = Array.from({ length: 24 }, (_, i) => i + 1).map(h => `<option value="${h}"${h === 24 ? " selected" : ""}>${h}:00</option>`).join("");
+  const clen = ridi ? `
+    <label>Člen
+      <select data-hot-f="uid">${adresar.map(c => `<option value="${escapeHtml(c.id)}"${c.id === state.user.uid ? " selected" : ""}>${escapeHtml(c.jmeno)}</option>`).join("")}</select>
+    </label>` : "";
+  return `
+    <form class="hot-form" data-hot-form>
+      ${clen}
+      <div class="hot-form-cas">
+        <label>Od <select data-hot-f="od">${hodOd}</select></label>
+        <label>Do <select data-hot-f="do">${hodDo}</select></label>
+      </div>
+      <label>Poznámka (nepovinné)
+        <input type="text" data-hot-f="poznamka" maxlength="100" autocomplete="off">
+      </label>
+      <p class="form-error" data-hot-chyba role="alert"></p>
+      <div class="hot-form-btns">
+        <button type="submit" class="btn btn-primary btn-small">Uložit</button>
+        <button type="button" class="btn btn-small" data-hot-act="zrusit">Zrušit</button>
+      </div>
+    </form>`;
+}
+
+async function onHotDenClick(e) {
+  const el = e.target.closest("[data-hot-act]");
+  if (!el) return;
+  const act = el.dataset.hotAct;
+  const [, arg] = location.hash.replace(/^#/, "").split("/");
+  const datum = arg;
+  if (act === "zrusit") { hotForm = null; renderHotDen(); return; }
+  if (blokNahled()) return;
+  if (act === "form") {
+    hotForm = { vuz: el.closest("[data-vuz]").dataset.vuz, pozice: el.closest("[data-pozice]").dataset.pozice };
+    subscribeAdresar();
+    renderHotDen();
+    return;
+  }
+  const { fsMod, db } = fb;
+  el.disabled = true;
+  try {
+    if (act === "smazat") {
+      const z = hotZapisy.find(x => x.id === el.closest("[data-hot-id]").dataset.hotId);
+      if (!z) return;
+      const kdo = z.uid === state.user.uid ? "Odepsat se" : `Odebrat ${z.jmeno}`;
+      if (!confirm(`${kdo} z pohotovosti (${vozNazev(z.vuz)}, ${pozNazev(z.pozice)}, ${casText(z)})?`)) { el.disabled = false; return; }
+      await withTimeout(fsMod.deleteDoc(fsMod.doc(db, "pohotovost", z.id)), 15000);
+      toast("Zápis odebrán.");
+    } else if (act === "da-on" || act === "da-off") {
+      const on = act === "da-on";
+      if (!on && zapisyDne(datum, "da").length && !confirm("Na DA už jsou zapsaní lidé. Jejich zápisy zůstanou, jen se DA přestane zobrazovat. Pokračovat?")) { el.disabled = false; return; }
+      await withTimeout(fsMod.setDoc(fsMod.doc(db, "pohotovostDA", datum), {
+        aktivni: on, zmenil: fb.auth.currentUser.email, zmeneno: fsMod.serverTimestamp()
+      }), 15000);
+      toast(on ? "DA je na tento den aktivní." : "DA deaktivováno.");
+    }
+  } catch (ex) {
+    console.error(ex);
+    toast("Nepodařilo se: " + (ex.code === "permission-denied" ? "den je už uzavřený nebo nemáte oprávnění." : (ex.code || ex.message)), 5000);
+    el.disabled = false;
+  }
+}
+
+async function onHotFormSubmit(e) {
+  const form = e.target.closest("[data-hot-form]");
+  if (!form) return;
+  e.preventDefault();
+  if (blokNahled()) return;
+  const [, datum] = location.hash.replace(/^#/, "").split("/");
+  const f = n => form.querySelector(`[data-hot-f="${n}"]`);
+  const chyba = form.querySelector("[data-hot-chyba]");
+  chyba.textContent = "";
+  const ridi = canRidit();
+  const uid = ridi ? f("uid").value : state.user.uid;
+  const jmeno = ridi ? ((adresar.find(c => c.id === uid) || {}).jmeno || "") : (state.user.jmeno || state.user.email);
+  const od = Number(f("od").value), doH = Number(f("do").value);
+  const poznamka = f("poznamka").value.trim();
+  const { vuz, pozice } = hotForm;
+
+  if (!uid || !jmeno) { chyba.textContent = "Vyberte člena."; return; }
+  if (!(od < doH)) { chyba.textContent = "Konec musí být později než začátek."; return; }
+  if (!ridi && !denOtevreny(datum)) { chyba.textContent = "Den je už uzavřený."; return; }
+  if (!ridi && !smiPozici(ucet(), pozice)) { chyba.textContent = "Na toto místo nemáte funkci."; return; }
+  const prekryv = (a, b) => a.od < b.do && b.od < a.do;
+  const nove = { od, do: doH };
+  const misto = zapisyDne(datum, vuz).find(x => x.pozice === pozice && prekryv(x, nove));
+  if (misto) { chyba.textContent = `Místo je v tu dobu obsazené (${misto.jmeno} ${casText(misto)}).`; return; }
+  const sam = zapisyDne(datum).find(x => x.uid === uid && prekryv(x, nove));
+  if (sam) { chyba.textContent = `${uid === state.user.uid ? "Už jste" : `${sam.jmeno} už je`} v tu dobu zapsán (${vozNazev(sam.vuz)}, ${pozNazev(sam.pozice)} ${casText(sam)}).`; return; }
+
+  const btn = form.querySelector("[type=submit]");
+  btn.disabled = true;
+  try {
+    const { fsMod, db } = fb;
+    await withTimeout(fsMod.setDoc(fsMod.doc(db, "pohotovost", noveId()), {
+      datum, den: fsMod.Timestamp.fromDate(dZ(datum)), vuz, pozice, uid, jmeno, od, do: doH, poznamka,
+      zapsal: state.user.uid, zapsano: fsMod.serverTimestamp()
+    }), 15000);
+    hotForm = null;
+    toast(`✅ Zapsáno: ${vozNazev(vuz)}, ${pozNazev(pozice)} ${od}–${doH} h`);
+    renderHotDen();
+  } catch (ex) {
+    console.error(ex);
+    chyba.textContent = ex.code === "permission-denied" ? "Zápis odmítnut – den je uzavřený nebo na místo nemáte funkci." : "Uložení se nezdařilo (připojení?).";
+    btn.disabled = false;
+  }
+}
+
+// ---- Evidence hodin (počítají se jen odsloužené hodiny)
+function odsluzeno(z, ted = Date.now()) {
+  const d = dZ(z.datum);
+  const zacatek = new Date(d.getFullYear(), d.getMonth(), d.getDate(), z.od).getTime();
+  const konec = new Date(d.getFullYear(), d.getMonth(), d.getDate(), z.do).getTime();
+  if (ted >= konec) return z.do - z.od;
+  if (ted <= zacatek) return 0;
+  return Math.floor((ted - zacatek) / 3600000);
+}
+
+async function nactiHodiny() {
+  const { fsMod, db } = fb;
+  const col = fsMod.collection(db, "pohotovost");
+  const q = canRidit()
+    ? fsMod.query(col, fsMod.where("datum", ">=", `${hodinyRok}-01-01`), fsMod.where("datum", "<=", `${hodinyRok}-12-31`))
+    : fsMod.query(col, fsMod.where("uid", "==", state.user.uid));
+  const snap = await withTimeout(fsMod.getDocs(q), 15000);
+  hodinyData = { rok: hodinyRok, ridi: canRidit(), zapisy: snap.docs.map(d => d.data()).filter(z => z.datum.startsWith(`${hodinyRok}-`)) };
+}
+
+async function prepHodiny() {
+  const rokNyni = new Date().getFullYear();
+  const roky = [rokNyni + (new Date().getMonth() === 11 ? 1 : 0), rokNyni, rokNyni - 1, rokNyni - 2].filter((r, i, a) => a.indexOf(r) === i);
+  $("#hodinyRok").innerHTML = roky.map(r => `<option value="${r}"${r === hodinyRok ? " selected" : ""}>${r}</option>`).join("");
+  $("#hodinyMesic").innerHTML = MESICE.map((m, i) => `<option value="${i}"${i === hodinyMesic ? " selected" : ""}>${m}</option>`).join("");
+  $("#hodinyVse").hidden = !canRidit();
+  $("#hodinyMoje").innerHTML = `<div class="center-box"><div class="spinner"></div></div>`;
+  try {
+    await nactiHodiny();
+    renderHodiny();
+  } catch (ex) {
+    console.error(ex);
+    $("#hodinyMoje").innerHTML = `<p class="empty">Hodiny se nepodařilo načíst (připojení?).</p>`;
+  }
+}
+
+function souctyPoMesicich(zapisy) {
+  const m = Array(12).fill(0);
+  zapisy.forEach(z => { m[Number(z.datum.slice(5, 7)) - 1] += odsluzeno(z); });
+  return m;
+}
+
+function renderHodiny() {
+  if (!hodinyData) return;
+  const moje = hodinyData.zapisy.filter(z => z.uid === state.user.uid);
+  const m = souctyPoMesicich(moje);
+  const celkem = m.reduce((a, b) => a + b, 0);
+  const cas = moje.filter(z => z.vuz === "cas").reduce((a, z) => a + odsluzeno(z), 0);
+  const brzy = moje.filter(z => odsluzeno(z) < z.do - z.od).sort((a, b) => a.datum.localeCompare(b.datum) || a.od - b.od);
+  $("#hodinyMoje").innerHTML = `
+    <div class="text-card hodiny-souhrn">
+      <div class="hodiny-velke">${celkem} h</div>
+      <div class="muted">Moje odsloužené hodiny v roce ${hodinyData.rok}${celkem ? ` · CAS ${cas} h · DA ${celkem - cas} h` : ""}</div>
+    </div>
+    <div class="list">
+      ${m.map((h, i) => (h ? `<div class="row hodiny-radek"><span>${MESICE[i]}</span><strong>${h} h</strong></div>` : "")).join("") || `<p class="empty">V roce ${hodinyData.rok} zatím žádné odsloužené hodiny.</p>`}
+    </div>
+    ${brzy.length ? `<p class="muted small">Naplánováno: ${brzy.map(z => `${dZ(z.datum).getDate()}. ${dZ(z.datum).getMonth() + 1}. ${vozNazev(z.vuz)} ${casText(z)}`).join(" · ")}</p>` : ""}`;
+
+  if (!hodinyData.ridi) return;
+  const lide = hodinyLide();
+  const mes = hodinyMesic;
+  const rows = lide.map(c => {
+    const z = hodinyData.zapisy.filter(x => x.uid === c.id && Number(x.datum.slice(5, 7)) - 1 === mes);
+    const cas = z.filter(x => x.vuz === "cas").reduce((a, x) => a + odsluzeno(x), 0);
+    const da = z.filter(x => x.vuz === "da").reduce((a, x) => a + odsluzeno(x), 0);
+    return { ...c, cas, da, celkem: cas + da };
+  }).sort((a, b) => b.celkem - a.celkem || a.jmeno.localeCompare(b.jmeno, "cs"));
+  const suma = rows.reduce((a, r) => a + r.celkem, 0);
+  $("#hodinyTabulka").innerHTML = `
+    <table class="hodiny-tab">
+      <thead><tr><th>Člen</th><th>CAS</th><th>DA</th><th>Celkem</th></tr></thead>
+      <tbody>${rows.map(r => `<tr${r.celkem ? "" : ` class="muted"`}><td>${escapeHtml(r.jmeno)}</td><td>${r.cas}</td><td>${r.da}</td><td><strong>${r.celkem}</strong></td></tr>`).join("")}</tbody>
+      <tfoot><tr><td>Celkem ${MESICE[mes]}</td><td></td><td></td><td><strong>${suma}</strong></td></tr></tfoot>
+    </table>`;
+}
+
+// aktuální členové + kdo má v roce zápis a už v seznamu není
+function hodinyLide() {
+  const lide = adresar.map(c => ({ id: c.id, jmeno: c.jmeno }));
+  (hodinyData ? hodinyData.zapisy : []).forEach(z => {
+    if (!lide.some(c => c.id === z.uid)) lide.push({ id: z.uid, jmeno: z.jmeno });
+  });
+  return lide;
+}
+
+function exportHodinyCsv() {
+  if (!hodinyData || !hodinyData.ridi) return;
+  const q = v => (typeof v === "number" ? String(v) : `"${String(v ?? "").replace(/"/g, '""')}"`);
+  const lide = hodinyLide().sort((a, b) => a.jmeno.localeCompare(b.jmeno, "cs"));
+  const rows = [["Člen", ...MESICE.map(m => m.replace(/^./, c => c.toUpperCase())), "Celkem", "z toho CAS", "z toho DA"]];
+  const sloupce = Array(12).fill(0);
+  lide.forEach(c => {
+    const z = hodinyData.zapisy.filter(x => x.uid === c.id);
+    const m = souctyPoMesicich(z);
+    m.forEach((h, i) => { sloupce[i] += h; });
+    const cas = z.filter(x => x.vuz === "cas").reduce((a, x) => a + odsluzeno(x), 0);
+    const celkem = m.reduce((a, b) => a + b, 0);
+    rows.push([c.jmeno, ...m, celkem, cas, celkem - cas]);
+  });
+  rows.push(["Celkem", ...sloupce, sloupce.reduce((a, b) => a + b, 0), "", ""]);
+  const csv = "﻿" + rows.map(r => r.map(q).join(";")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `pohotovost-hodiny-${hodinyData.rok}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// ---------------------------------------------------------------------
 // Správa členů (jen admin)
 // ---------------------------------------------------------------------
 function isAdmin() {
@@ -2525,6 +2986,14 @@ function bindEvents() {
   $("#popRok").addEventListener("change", e => { popRok = Number(e.target.value); renderPop(); });
   $$("[data-pop-tab]").forEach(b => b.addEventListener("click", () => { popTab = b.dataset.popTab; renderPop(); }));
   $("#btnPopCsv").addEventListener("click", exportPopCsv);
+  $("#btnHotPred").addEventListener("click", () => { hotTyden = Math.max(-2, hotTyden - 1); renderHotTyden(); });
+  $("#btnHotDal").addEventListener("click", () => { hotTyden = Math.min(4, hotTyden + 1); renderHotTyden(); });
+  $("#hotDen").addEventListener("click", onHotDenClick);
+  $("#hotDen").addEventListener("submit", onHotFormSubmit);
+  $("#hodinyRok").addEventListener("change", e => { hodinyRok = Number(e.target.value); prepHodiny(); });
+  $("#hodinyMesic").addEventListener("change", e => { hodinyMesic = Number(e.target.value); renderHodiny(); });
+  $("#btnHodinyCsv").addEventListener("click", exportHodinyCsv);
+  setInterval(() => { if (state.user && hotNacteno) renderHotCard(); }, 60000); // změna hodiny
   window.addEventListener("online", flushPopFronta);
   $("#kontaktForm").addEventListener("submit", onKontaktAdd);
   $("#btnNahledStop").addEventListener("click", () => stopNahled());

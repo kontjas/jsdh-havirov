@@ -2,9 +2,11 @@
 //  JSDH Havířov – serverové funkce: oznámení na telefon
 //   • změna stavu techniky  → všichni členové se zapnutými oznámeními
 //   • zápis použití DP      → technici chemické služby
+//   • každý den v 6:00      → všichni: je dnes obsazená hotovost?
 //  Neobsahuje žádná tajná data; tokeny zařízení jsou ve Firestore.
 // =====================================================================
 const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { setGlobalOptions } = require("firebase-functions/v2");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
@@ -108,4 +110,40 @@ exports.oznameniPouzitiDP = onDocumentCreated("prodychani/{id}", async event => 
     renotify: "0",
     url: "./#prodychani-prehled"
   });
+});
+
+// ---------------------------------------------------------------------
+// Každý den v 6:00: hotovost je obsazená, je-li zapsán aspoň jeden člověk
+// ---------------------------------------------------------------------
+const POZICE = { velitel: "velitel", strojnik: "strojník" };
+const tvar = (n, a, b, c) => (n === 1 ? a : n < 5 ? b : c);
+
+exports.ranniHotovost = onSchedule({ schedule: "0 6 * * *", timeZone: "Europe/Prague" }, async () => {
+  const datum = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Prague" }).format(new Date());
+  const [zapisySnap, daSnap] = await Promise.all([
+    db.collection("pohotovost").where("datum", "==", datum).get(),
+    db.collection("pohotovostDA").doc(datum).get()
+  ]);
+  const daAktivni = daSnap.exists && daSnap.data().aktivni === true;
+  const zapisy = zapisySnap.docs.map(d => d.data()).filter(z => z.vuz === "cas" || daAktivni);
+  const [, m, d] = datum.split("-").map(Number);
+  const den = `${d}. ${m}.`;
+
+  let title, body;
+  if (!zapisy.length) {
+    title = "🔴 Hotovost dnes NEOBSAZENA";
+    body = `Na ${den} se nikdo nezapsal.`;
+  } else {
+    const lide = new Set(zapisy.map(z => z.uid)).size;
+    const vozy = ["cas", "da"].filter(v => zapisy.some(z => z.vuz === v)).map(v => {
+      const z = zapisy.filter(x => x.vuz === v);
+      const chybi = Object.keys(POZICE).filter(p => !z.some(x => x.pozice === p)).map(p => POZICE[p]);
+      return `${v === "cas" ? "CAS 20" : "DA"}: ${z.length} ${tvar(z.length, "zápis", "zápisy", "zápisů")}${chybi.length ? ` (chybí ${chybi.join(" a ")})` : ""}`;
+    });
+    title = "🟢 Hotovost dnes obsazena";
+    body = `${den} – ${lide} ${tvar(lide, "člověk", "lidé", "lidí")}. ${vozy.join(" · ")}`;
+  }
+  const seznam = await tokeny();
+  await posli(seznam, { title, body, tag: `hotovost-${datum}`, renotify: "1", url: `./#pohotovost-den/${datum}` });
+  console.log(`Ranní hotovost ${datum}: ${title} → ${seznam.length} zařízení`);
 });

@@ -143,6 +143,117 @@ service cloud.firestore {
       allow delete: if canSeeProdychani();
     }
 
+    // POP – pravidelná odborná příprava. Zapisuje každý člen,
+    // historii vidí a mazat smí jen správce a velitel jednotky. Upravovat nelze.
+    function canSeePop() {
+      return isMember()
+        && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+                 .get('funkce', []).hasAny(['velitel-jednotky']));
+    }
+
+    match /pop/{popId} {
+      // autor si smí přečíst jen svůj zápis (kontrola odeslání z fronty)
+      allow get: if canSeePop()
+        || (isMember() && resource.data.zapsalUid == request.auth.uid);
+      allow list: if canSeePop();
+
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['datum', 'tema', 'popis', 'delka', 'ucast',
+             'zapsal', 'zapsalUid', 'zapsalJmeno', 'zapsano'])
+        && request.resource.data.datum is timestamp
+        && request.resource.data.datum < request.time + duration.value(25, 'h')
+        && request.resource.data.tema is string
+        && request.resource.data.tema.size() > 0 && request.resource.data.tema.size() <= 150
+        && request.resource.data.popis is string
+        && request.resource.data.popis.size() <= 2000
+        && request.resource.data.delka is number
+        && request.resource.data.delka >= 0 && request.resource.data.delka <= 24
+        && request.resource.data.ucast is list
+        && request.resource.data.ucast.size() > 0 && request.resource.data.ucast.size() <= 200
+        && request.resource.data.zapsal == request.auth.token.email
+        && request.resource.data.zapsalUid == request.auth.uid
+        && request.resource.data.zapsalJmeno is string
+        && request.resource.data.zapsalJmeno.size() <= 200
+        && request.resource.data.zapsano == request.time;
+
+      allow delete: if canSeePop();
+    }
+
+    // Pohotovost – zápis po celých hodinách. Člen zapisuje a maže jen sebe,
+    // a to do 23:59 předchozího dne (den = půlnoc začátku dne) a max. 4 týdny
+    // dopředu. Správce a velitel jednotky mohou vše. Upravovat nelze (smazat + nový).
+    function mojeFunkce() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('funkce', []);
+    }
+    function smiPozici(p) {
+      return (p != 'velitel' || mojeFunkce().hasAny(['velitel-druzstva', 'velitel-jednotky']))
+        && (p != 'strojnik' || mojeFunkce().hasAny(['strojnik']));
+    }
+
+    // den = půlnoc začátku dne v Praze (UTC+1 / UTC+2 v létě) a musí sedět s textovým datem
+    function denOk(datum, den) {
+      let d = timestamp.date(int(datum[0:4]), int(datum[5:7]), int(datum[8:10]));
+      return datum.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (den == d - duration.value(1, 'h') || den == d - duration.value(2, 'h'));
+    }
+
+    match /pohotovost/{zapisId} {
+      allow read: if isMember();
+
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['datum', 'den', 'vuz', 'pozice', 'uid', 'jmeno',
+             'od', 'do', 'poznamka', 'zapsal', 'zapsano'])
+        && request.resource.data.datum is string && request.resource.data.datum.size() == 10
+        && request.resource.data.den is timestamp
+        && denOk(request.resource.data.datum, request.resource.data.den)
+        && request.resource.data.vuz in ['cas', 'da']
+        && request.resource.data.pozice in ['velitel', 'strojnik', 'hasic1', 'hasic2', 'hasic3', 'hasic4']
+        && request.resource.data.uid is string && request.resource.data.uid.size() <= 128
+        && request.resource.data.jmeno is string
+        && request.resource.data.jmeno.size() > 0 && request.resource.data.jmeno.size() <= 100
+        && request.resource.data.od is int && request.resource.data.do is int
+        && request.resource.data.od >= 0 && request.resource.data.od < request.resource.data.do
+        && request.resource.data.do <= 24
+        && request.resource.data.poznamka is string && request.resource.data.poznamka.size() <= 100
+        && request.resource.data.zapsal == request.auth.uid
+        && request.resource.data.zapsano == request.time
+        && (request.resource.data.vuz == 'cas'
+            || get(/databases/$(database)/documents/pohotovostDA/$(request.resource.data.datum)).data.aktivni == true)
+        && (canSeePop()
+            || (request.resource.data.uid == request.auth.uid
+                && request.time < request.resource.data.den
+                && request.resource.data.den < request.time + duration.value(29, 'd')
+                && smiPozici(request.resource.data.pozice)));
+
+      allow delete: if isMember()
+        && (canSeePop()
+            || (resource.data.uid == request.auth.uid && request.time < resource.data.den));
+    }
+
+    // Aktivace DA pro konkrétní den (id = datum RRRR-MM-DD)
+    match /pohotovostDA/{datum} {
+      allow read: if isMember();
+      allow write: if canSeePop()
+        && request.resource.data.keys().hasOnly(['aktivni', 'zmenil', 'zmeneno'])
+        && request.resource.data.aktivni is bool
+        && request.resource.data.zmenil == request.auth.token.email
+        && request.resource.data.zmeneno == request.time;
+    }
+
+    // Tokeny zařízení pro oznámení. Člen si zapíše jen svůj telefon;
+    // číst je smí jen serverová funkce (ta pravidla neřeší).
+    match /tokeny/{token} {
+      allow create, update: if isMember()
+        && token.size() <= 400
+        && request.resource.data.keys().hasOnly(['uid', 'zarizeni', 'aktualizovano'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.zarizeni is string
+        && request.resource.data.zarizeni.size() <= 300
+        && request.resource.data.aktualizovano == request.time;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
     // Vše ostatní je zakázáno.
     match /{document=**} {
       allow read, write: if false;
