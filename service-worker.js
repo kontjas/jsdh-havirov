@@ -5,7 +5,7 @@
 //  Havarijní karty a obsah tu NEJSOU – stahuje je až přihlášený člen
 //  z Firebase a ukládá si je do zařízení (viz app.js).
 // =====================================================================
-const VERZE = "2026-12-26-1";
+const VERZE = "2026-12-26-2";
 const CACHE_NAME = "jsdh-havirov-" + VERZE;
 const RUNTIME_CACHE = "jsdh-havirov-runtime";
 

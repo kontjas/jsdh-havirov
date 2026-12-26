@@ -254,12 +254,6 @@ service cloud.firestore {
         && request.resource.data.zmeneno == request.time;
     }
 
-    // Události z výjezdových e-mailů – zapisuje jen serverová funkce, čte každý člen
-    match /udalosti/{udalostId} {
-      allow read: if isMember();
-      allow write: if false;
-    }
-
     // Tokeny zařízení pro oznámení. Člen si zapíše jen svůj telefon;
     // číst je smí jen serverová funkce (ta pravidla neřeší).
     match /tokeny/{token} {

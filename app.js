@@ -707,8 +707,8 @@ function setUser(u) {
   if (u) localStorage.setItem(MEMBER_KEY, JSON.stringify(u));
   else localStorage.removeItem(MEMBER_KEY);
   setUserInfo();
-  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); obnovOznameni(); subscribeHot(); subscribeUdalost(); }
-  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeHot(); unsubscribeUdalost(); unsubscribeAdresar(); }
+  if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); obnovOznameni(); subscribeHot(); }
+  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeHot(); unsubscribeAdresar(); }
   renderObsah();
 }
 
@@ -1869,52 +1869,6 @@ function exportPopCsv() {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-}
-
-// ---------------------------------------------------------------------
-// Nová událost (výjezd) – z výjezdového e-mailu, na úvodní straně 30 minut
-// ---------------------------------------------------------------------
-const UDALOST_MINUT = 30;
-const UDALOST_IKONY = { "Požár": "🔥", "Dopravní nehoda": "🚗", "Technická pomoc": "🛠️", "Únik nebezpečných látek": "☣️", "Záchrana osob": "🆘" };
-let udalost = null;
-let udalostUnsub = null;
-
-function subscribeUdalost() {
-  if (udalostUnsub || !fb || !state.user) return;
-  const { fsMod, db } = fb;
-  const q = fsMod.query(fsMod.collection(db, "udalosti"), fsMod.orderBy("cas", "desc"), fsMod.limit(1));
-  udalostUnsub = fsMod.onSnapshot(q, snap => {
-    const d = snap.docs[0];
-    udalost = d ? { id: d.id, ...d.data() } : null;
-    renderUdalost();
-  }, err => console.warn("Události nelze načíst:", err));
-}
-
-function unsubscribeUdalost() {
-  if (udalostUnsub) { udalostUnsub(); udalostUnsub = null; }
-  udalost = null;
-  renderUdalost();
-}
-
-function renderUdalost() {
-  const card = $("#udalostCard");
-  if (!card) return;
-  const cas = udalost && udalost.cas && udalost.cas.toMillis ? udalost.cas.toMillis() : 0;
-  const stari = Date.now() - cas;
-  if (!state.user || !udalost || stari > UDALOST_MINUT * 60000 || stari < -10 * 60000) {
-    card.hidden = true; card.innerHTML = ""; return;
-  }
-  const d = new Date(cas);
-  const pred = Math.max(0, Math.floor(stari / 60000));
-  const klic = `${udalost.id}|${udalost.popis}|${pred}`;
-  if (card.dataset.klic === klic && !card.hidden) return;
-  card.dataset.klic = klic;
-  card.hidden = false;
-  card.innerHTML = `
-    <div class="udalost-hlava"><span class="udalost-nova">🚨 NOVÁ UDÁLOST</span><span class="udalost-cas">${pad2(d.getHours())}:${pad2(d.getMinutes())} · před ${pred} min</span></div>
-    <div class="udalost-typ">${UDALOST_IKONY[udalost.typ] || "❗"} ${escapeHtml(udalost.typ)}</div>
-    ${udalost.podtyp ? `<div class="udalost-podtyp">${escapeHtml(udalost.podtyp)}</div>` : ""}
-    ${udalost.popis ? `<p class="udalost-popis">${escapeHtml(udalost.popis)}</p>` : ""}`;
 }
 
 // ---------------------------------------------------------------------
@@ -3261,7 +3215,6 @@ function bindEvents() {
   $("#hodinyMesic").addEventListener("change", e => { hodinyMesic = Number(e.target.value); renderHodiny(); });
   $("#btnHodinyCsv").addEventListener("click", exportHodinyCsv);
   setInterval(() => { if (state.user && hotNacteno) renderHotCard(); }, 60000); // změna hodiny
-  setInterval(renderUdalost, 15000); // karta události zmizí po 30 minutách
   window.addEventListener("online", flushPopFronta);
   $("#kontaktForm").addEventListener("submit", onKontaktAdd);
   $("#btnNahledStop").addEventListener("click", () => stopNahled());
