@@ -254,6 +254,33 @@ service cloud.firestore {
         && request.resource.data.zmeneno == request.time;
     }
 
+    // Osobní údaje člena (id = UID). Vidí je jen člen sám, velitel jednotky a správce.
+    // Měnit je smí jen člen sám a správce. Mazat jen správce.
+    function textOk(k, max) {
+      return !request.resource.data.keys().hasAny([k])
+        || (request.resource.data[k] is string && request.resource.data[k].size() <= max);
+    }
+    function validUdaje() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['jmeno', 'ucet', 'narozeni', 'rc', 'adresa', 'ridicak', 'emailPosta',
+               'emailGoogle', 'ico', 'zamestnavatel', 'boty', 'triko', 'rukavice', 'zmenil', 'zmeneno'])
+        && textOk('jmeno', 100) && textOk('ucet', 40) && textOk('narozeni', 10) && textOk('rc', 15)
+        && textOk('adresa', 200) && textOk('emailPosta', 120) && textOk('emailGoogle', 120)
+        && textOk('ico', 12) && textOk('zamestnavatel', 150)
+        && textOk('boty', 6) && textOk('triko', 6) && textOk('rukavice', 12)
+        && d.ridicak is list && d.ridicak.size() <= 16
+        && d.ridicak.hasOnly(['AM', 'A1', 'A2', 'A', 'B1', 'B', 'BE', 'C1', 'C1E', 'C', 'CE',
+                              'D1', 'D1E', 'D', 'DE', 'T'])
+        && d.zmenil == request.auth.token.email
+        && d.zmeneno == request.time;
+    }
+
+    match /udaje/{uid} {
+      allow read: if isMember() && (request.auth.uid == uid || canSeePop());
+      allow create, update: if isMember() && (request.auth.uid == uid || isAdmin()) && validUdaje();
+      allow delete: if isAdmin();
+    }
+
     // Tokeny zařízení pro oznámení. Člen si zapíše jen svůj telefon;
     // číst je smí jen serverová funkce (ta pravidla neřeší).
     match /tokeny/{token} {

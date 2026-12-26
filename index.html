@@ -120,6 +120,8 @@
       <a class="tile" href="#prodychani"><span class="tile-ico"><img class="tile-img" src="./dychaci-pristroj.svg" alt=""></span>Použití DP</a>
       <a class="tile" href="#pohotovost"><span class="tile-ico">🕒</span>Pohotovost</a>
       <a class="tile" href="#pop"><span class="tile-ico">📚</span>POP</a>
+      <a class="tile" href="#udaje"><span class="tile-ico">🪪</span>Moje údaje</a>
+      <a class="tile tile-admin" href="#udaje-clenu" id="tileUdaje" hidden><span class="tile-ico">📇</span>Údaje členů</a>
       <a class="tile" href="#instalace" id="tileInstall"><span class="tile-ico">📲</span>Instalovat aplikaci</a>
       <a class="tile tile-admin" href="#clenove" id="tileAdmin" hidden><span class="tile-ico">👥</span>Správa členů</a>
       <a class="tile tile-admin" href="#obsah" id="tileObsah" hidden><span class="tile-ico">🗂️</span>Správa obsahu</a>
@@ -253,6 +255,83 @@
       </div>
       <div id="hodinyTabulka"></div>
     </div>
+  </section>
+
+  <!-- OSOBNÍ ÚDAJE – vidí jen člen sám, velitel jednotky a správce -->
+  <section class="view" data-view="udaje">
+    <form class="text-card admin-form udaje-form" id="udajeForm" novalidate>
+      <h3 id="udajeNadpis">Moje údaje</h3>
+      <p class="muted small" id="udajeInfo">Údaje vidíte jen vy, velitel jednotky a správce. Měnit je můžete vy a správce.</p>
+      <label>Číslo účtu
+        <input type="text" data-u="ucet" maxlength="40" autocomplete="off" placeholder="např. 123456789/0800">
+      </label>
+      <label>Datum narození
+        <input type="date" data-u="narozeni">
+      </label>
+      <label>Rodné číslo
+        <input type="text" data-u="rc" maxlength="15" inputmode="numeric" autocomplete="off" placeholder="např. 900101/1234">
+      </label>
+      <label>Adresa
+        <textarea data-u="adresa" maxlength="200" rows="2" placeholder="Ulice a číslo, PSČ, obec"></textarea>
+      </label>
+      <fieldset class="pd-field">
+        <legend>Skupiny řidičského oprávnění</legend>
+        <div class="udaje-rpy" id="udajeRidicak">
+          <label class="udaje-rp"><input type="checkbox" value="AM">AM</label>
+          <label class="udaje-rp"><input type="checkbox" value="A1">A1</label>
+          <label class="udaje-rp"><input type="checkbox" value="A2">A2</label>
+          <label class="udaje-rp"><input type="checkbox" value="A">A</label>
+          <label class="udaje-rp"><input type="checkbox" value="B1">B1</label>
+          <label class="udaje-rp"><input type="checkbox" value="B">B</label>
+          <label class="udaje-rp"><input type="checkbox" value="BE">BE</label>
+          <label class="udaje-rp"><input type="checkbox" value="C1">C1</label>
+          <label class="udaje-rp"><input type="checkbox" value="C1E">C1E</label>
+          <label class="udaje-rp"><input type="checkbox" value="C">C</label>
+          <label class="udaje-rp"><input type="checkbox" value="CE">CE</label>
+          <label class="udaje-rp"><input type="checkbox" value="D1">D1</label>
+          <label class="udaje-rp"><input type="checkbox" value="D1E">D1E</label>
+          <label class="udaje-rp"><input type="checkbox" value="D">D</label>
+          <label class="udaje-rp"><input type="checkbox" value="DE">DE</label>
+          <label class="udaje-rp"><input type="checkbox" value="T">T</label>
+        </div>
+      </fieldset>
+      <label>E-mail pro poštu
+        <input type="email" data-u="emailPosta" maxlength="120" autocomplete="off">
+      </label>
+      <label>E-mail pro Google
+        <input type="email" data-u="emailGoogle" maxlength="120" autocomplete="off" placeholder="…@gmail.com">
+      </label>
+      <label>Zaměstnavatel
+        <input type="text" data-u="zamestnavatel" maxlength="150" autocomplete="off">
+      </label>
+      <label>IČO zaměstnavatele
+        <input type="text" data-u="ico" maxlength="12" inputmode="numeric" autocomplete="off" placeholder="8 číslic">
+      </label>
+      <fieldset class="pd-field">
+        <legend>Velikosti</legend>
+        <div class="udaje-velikosti">
+          <label><span>Boty EU<a class="small" href="http://www.tabulkavelikosti.cz/boty" target="_blank" rel="noopener">(tabulka)</a></span>
+            <input type="text" data-u="boty" maxlength="6" inputmode="decimal" autocomplete="off" placeholder="např. 43">
+          </label>
+          <label>Triko
+            <select data-u="triko"><option value="">–</option><option>XS</option><option>S</option><option>M</option><option>L</option><option>XL</option><option>XXL</option><option>3XL</option><option>4XL</option></select>
+          </label>
+          <label>Rukavice
+            <select data-u="rukavice"><option value="">–</option><option>6 (XS)</option><option>7 (S)</option><option>8 (M)</option><option>9 (L)</option><option>10 (XL)</option><option>11 (XXL)</option><option>12 (3XL)</option></select>
+          </label>
+        </div>
+      </fieldset>
+      <p class="muted small" id="udajeZmena"></p>
+      <p id="udajeError" class="form-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary" id="udajeSubmit">💾 Uložit údaje</button>
+    </form>
+  </section>
+
+  <!-- ÚDAJE ČLENŮ – přehled pro velitele jednotky a správce -->
+  <section class="view" data-view="udaje-clenu">
+    <div class="search-wrap"><input type="search" class="search" id="udajeHledat" placeholder="🔍 Hledat člena…" autocomplete="off" aria-label="Hledat člena"></div>
+    <p class="muted small" id="udajePocet"></p>
+    <div class="list" id="udajeSeznam"></div>
   </section>
 
   <!-- POP – pravidelná odborná příprava: historie a docházka (vidí každý člen) -->

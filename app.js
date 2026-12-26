@@ -594,6 +594,8 @@ const ROUTES = {
   pohotovost: { title: "Pohotovost",      parent: "" },
   "pohotovost-den": { title: "Pohotovost", parent: "#pohotovost" },
   hodiny:     { title: "Hodiny pohotovosti", parent: "#pohotovost" },
+  udaje:      { title: "Moje údaje",      parent: "" },
+  "udaje-clenu": { title: "Údaje členů",  parent: "", udajeVse: true },
   clenove:  { title: "Správa členů",     parent: "", admin: true },
   obsah:     { title: "Správa obsahu",    parent: "", admin: true }
 };
@@ -638,9 +640,11 @@ function route() {
   if (ROUTES[key].admin && !isAdmin()) key = "home";
   if (ROUTES[key].prodychani && !canSeeProdychani()) key = "prodychani";
   if (ROUTES[key].popPrehled && !canSeePop()) key = "pop-novy";
+  if (ROUTES[key].udajeVse && !canSeePop()) key = "home";
   $("#tileAdmin").hidden = !isAdmin();
   $("#tileObsah").hidden = !isAdmin();
-  const r = routeInfo(key);
+  $("#tileUdaje").hidden = !canSeePop();
+  const r = routeInfo(key, arg);
 
   $("#btnBack").hidden = r.parent === null;
   $("#topLogo").hidden = r.parent !== null;
@@ -663,6 +667,9 @@ function route() {
   if (key === "hodiny") prepHodiny();
   if (key === "clenove") loadMembers();
   if (key === "obsah") renderObsahAdmin();
+  if (key === "udaje") prepUdaje(arg);
+  if (key === "udaje-clenu") prepUdajeClenu();
+  if (key !== "udaje" && key !== "udaje-clenu") zapomenUdaje();
 
   showView(key);
   if (key === "pohotovost-den") { subscribeAdresar(); renderHotDen(); }
@@ -670,14 +677,15 @@ function route() {
 }
 
 // člen bez přístupu k historii POP se ze zápisu vrací domů
-function routeInfo(key) {
+function routeInfo(key, arg) {
   const r = ROUTES[key];
+  if (r && key === "udaje" && arg && arg !== mojeUid()) return { ...r, title: "Údaje člena", parent: "#udaje-clenu" };
   return r && key === "pop-novy" && !canSeePop() ? { ...r, parent: "" } : r;
 }
 
 function goBack() {
-  const [name] = location.hash.replace(/^#/, "").split("/");
-  const r = routeInfo(name);
+  const [name, arg] = location.hash.replace(/^#/, "").split("/");
+  const r = routeInfo(name, arg);
   if (!r || r.parent === null) return;
   location.hash = r.parent || "#";
 }
@@ -708,7 +716,7 @@ function setUser(u) {
   else localStorage.removeItem(MEMBER_KEY);
   setUserInfo();
   if (u) { subscribeStatuses(); subscribeObsah(); prefetchHK(); subscribeAdresar(); flushPdFronta(); flushPopFronta(); obnovOznameni(); subscribeHot(); }
-  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeHot(); unsubscribeAdresar(); }
+  else { unsubscribeStatuses(); unsubscribeObsah(); unsubscribePd(); unsubscribePop(); unsubscribeHot(); unsubscribeAdresar(); zapomenUdaje(); }
   renderObsah();
 }
 
@@ -1124,6 +1132,7 @@ function subscribeAdresar() {
     if (currentRouteKey() === "pop") renderPop();
     if (currentRouteKey() === "pohotovost-den" && hotVyber) renderHotDen();
     if (currentRouteKey() === "hodiny") renderHodiny();
+    if (currentRouteKey() === "udaje-clenu") renderUdajeClenu();
   }, err => console.warn("Adresář nelze načíst:", err));
 }
 
@@ -2541,6 +2550,218 @@ function exportHodinyCsv() {
 }
 
 // ---------------------------------------------------------------------
+// Osobní údaje členů – kolekce udaje/{uid}
+//   vidí: člen sám, velitel jednotky, správce · mění: člen sám a správce
+//   Nic se neukládá do telefonu (jen v paměti, po odchodu ze stránky se zapomene).
+// ---------------------------------------------------------------------
+const UDAJE_POLE = [
+  ["ucet", "Číslo účtu"], ["narozeni", "Datum narození"], ["rc", "Rodné číslo"], ["adresa", "Adresa"],
+  ["ridicak", "Řidičák"], ["emailPosta", "E-mail pro poštu"], ["emailGoogle", "E-mail pro Google"],
+  ["zamestnavatel", "Zaměstnavatel"], ["ico", "IČO zaměstnavatele"],
+  ["boty", "Boty EU"], ["triko", "Triko"], ["rukavice", "Rukavice"]
+];
+let udajeUid = null;        // čí údaje jsou ve formuláři
+let udajeClenu = null;      // { uid: data } pro přehled
+let udajeOtevreny = null;   // rozkliknutý člen v přehledu
+
+function zapomenUdaje() {
+  udajeClenu = null;
+  udajeOtevreny = null;
+  udajeUid = null;
+  const f = $("#udajeForm");
+  if (f) { f.reset(); f.dataset.nacteno = ""; }
+  const sez = $("#udajeSeznam");
+  if (sez) sez.innerHTML = "";
+}
+
+function udajeText(k, v) {
+  if (k === "ridicak") return Array.isArray(v) ? v.join(", ") : "";
+  if (k === "narozeni" && /^\d{4}-\d{2}-\d{2}$/.test(v || "")) {
+    const [y, m, d] = v.split("-").map(Number);
+    return `${d}. ${m}. ${y}`;
+  }
+  return v == null ? "" : String(v);
+}
+
+function jmenoUdaje(uid) {
+  const c = adresar.find(x => x.id === uid);
+  if (c) return c.jmeno;
+  if (uid === mojeUid()) return (ucet() && (ucet().jmeno || ucet().email)) || "";
+  return (udajeClenu && udajeClenu[uid] && udajeClenu[uid].jmeno) || "člen";
+}
+
+async function prepUdaje(arg) {
+  const vlastni = !arg || arg === mojeUid();
+  const uid = vlastni ? mojeUid() : arg;
+  // cizí údaje edituje jen správce
+  if (!vlastni && !isAdmin()) { location.hash = "#udaje-clenu"; return; }
+  const form = $("#udajeForm");
+  const err = $("#udajeError");
+  err.textContent = "";
+  $("#udajeNadpis").textContent = vlastni ? "Moje údaje" : `Údaje: ${jmenoUdaje(uid)}`;
+  $("#udajeInfo").textContent = vlastni
+    ? "Údaje vidíte jen vy, velitel jednotky a správce. Měnit je můžete vy a správce."
+    : "Upravujete údaje jiného člena jako správce.";
+  $("#udajeZmena").textContent = "";
+  form.reset();
+  udajeUid = uid;
+  const btn = $("#udajeSubmit");
+  btn.disabled = true;
+  btn.textContent = "Načítám…";
+  try {
+    const { fsMod, db } = fb;
+    const snap = await withTimeout(fsMod.getDoc(fsMod.doc(db, "udaje", uid)), 15000);
+    if (udajeUid !== uid) return;
+    const d = snap.exists() ? snap.data() : {};
+    $$("#udajeForm [data-u]").forEach(el => { el.value = d[el.dataset.u] || ""; });
+    const rp = new Set(Array.isArray(d.ridicak) ? d.ridicak : []);
+    $$("#udajeRidicak input").forEach(c => { c.checked = rp.has(c.value); });
+    if (d.zmeneno && d.zmeneno.toDate) {
+      $("#udajeZmena").textContent = `Naposledy uloženo ${d.zmeneno.toDate().toLocaleString("cs-CZ")}${d.zmenil ? ` (${d.zmenil})` : ""}.`;
+    }
+    form.dataset.nacteno = "1";
+  } catch (ex) {
+    console.error(ex);
+    err.textContent = "Údaje se nepodařilo načíst (připojení?).";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 Uložit údaje";
+  }
+}
+
+async function onUdajeSubmit(e) {
+  e.preventDefault();
+  if (blokNahled()) return;
+  const err = $("#udajeError");
+  err.textContent = "";
+  if ($("#udajeForm").dataset.nacteno !== "1") { err.textContent = "Údaje ještě nejsou načtené."; return; }
+  const d = {};
+  $$("#udajeForm [data-u]").forEach(el => { d[el.dataset.u] = el.value.trim(); });
+  d.ridicak = $$("#udajeRidicak input").filter(c => c.checked).map(c => c.value);
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (d.emailPosta && !email.test(d.emailPosta)) { err.textContent = "E-mail pro poštu nemá správný tvar."; return; }
+  if (d.emailGoogle && !email.test(d.emailGoogle)) { err.textContent = "E-mail pro Google nemá správný tvar."; return; }
+  if (d.rc && !/^\d{6}\s*\/?\s*\d{3,4}$/.test(d.rc)) { err.textContent = "Rodné číslo zadejte ve tvaru 900101/1234."; return; }
+  if (d.rc) d.rc = d.rc.replace(/\s/g, "").replace(/^(\d{6})(\d{3,4})$/, "$1/$2");
+  if (d.ico && !/^\d{8}$/.test(d.ico.replace(/\s/g, ""))) { err.textContent = "IČO má 8 číslic."; return; }
+  if (d.ico) d.ico = d.ico.replace(/\s/g, "");
+  if (d.boty && !/^\d{2}([,.]5)?$/.test(d.boty)) { err.textContent = "Velikost bot zadejte jako číslo, např. 43 nebo 43,5."; return; }
+  const uid = udajeUid;
+  const btn = $("#udajeSubmit");
+  btn.disabled = true;
+  btn.textContent = "Ukládám…";
+  try {
+    const { fsMod, db } = fb;
+    await withTimeout(fsMod.setDoc(fsMod.doc(db, "udaje", uid), {
+      ...d,
+      jmeno: String(jmenoUdaje(uid)).slice(0, 100),
+      zmenil: state.user.email,
+      zmeneno: fsMod.serverTimestamp()
+    }), 15000);
+    toast("✅ Údaje uloženy.");
+    if (udajeClenu) delete udajeClenu[uid];
+    if (uid !== mojeUid()) { location.hash = "#udaje-clenu"; return; }
+    prepUdaje();
+  } catch (ex) {
+    console.error(ex);
+    err.textContent = ex.code === "permission-denied" ? "Uložení odmítnuto (zkontrolujte délku údajů)." : "Uložení se nezdařilo (připojení?).";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 Uložit údaje";
+  }
+}
+
+async function prepUdajeClenu() {
+  subscribeAdresar();
+  const box = $("#udajeSeznam");
+  box.innerHTML = `<div class="center-box"><div class="spinner"></div></div>`;
+  try {
+    const { fsMod, db } = fb;
+    const snap = await withTimeout(fsMod.getDocs(fsMod.collection(db, "udaje")), 15000);
+    udajeClenu = {};
+    snap.docs.forEach(d => { udajeClenu[d.id] = d.data(); });
+    renderUdajeClenu();
+  } catch (ex) {
+    console.error(ex);
+    box.innerHTML = `<p class="empty">Údaje se nepodařilo načíst (připojení?).</p>`;
+  }
+}
+
+function udajeLide() {
+  const lide = adresar.map(c => ({ id: c.id, jmeno: c.jmeno }));
+  Object.keys(udajeClenu || {}).forEach(id => {
+    if (!lide.some(c => c.id === id)) lide.push({ id, jmeno: udajeClenu[id].jmeno || "bývalý člen" });
+  });
+  return lide.sort((a, b) => a.jmeno.localeCompare(b.jmeno, "cs"));
+}
+
+function udajeVsechnoText(c, d) {
+  return [`Jméno: ${c.jmeno}`, ...UDAJE_POLE.map(([k, n]) => `${n}: ${udajeText(k, d[k])}`)].join("\n");
+}
+
+function renderUdajeClenu() {
+  const box = $("#udajeSeznam");
+  if (!box || !udajeClenu) return;
+  const q = fold($("#udajeHledat").value || "");
+  const lide = udajeLide();
+  const vyplneno = lide.filter(c => udajeClenu[c.id]).length;
+  $("#udajePocet").textContent = `Vyplněno ${vyplneno} z ${lide.length} členů. Klepnutím na člena zobrazíte údaje.`;
+  const list = lide.filter(c => !q || fold(c.jmeno).includes(q));
+  box.innerHTML = list.map(c => {
+    const d = udajeClenu[c.id];
+    const otevreny = udajeOtevreny === c.id;
+    const radky = d && otevreny ? UDAJE_POLE.map(([k, n]) => {
+      const v = udajeText(k, d[k]);
+      return `<div class="udaje-radek"><span class="muted small">${n}</span><span class="udaje-hodnota">${v ? escapeHtml(v) : `<span class="muted">–</span>`}</span>${v ? `<button type="button" class="btn btn-small" data-ud="kopie" data-id="${escapeHtml(c.id)}" data-k="${k}" aria-label="Kopírovat ${n}">📋</button>` : "<span></span>"}</div>`;
+    }).join("") : "";
+    return `<div class="udaje-clen${otevreny ? " is-open" : ""}">
+      <button type="button" class="udaje-hlava" data-ud="otevrit" data-id="${escapeHtml(c.id)}">
+        <span>${escapeHtml(c.jmeno)}</span>
+        <span class="${d ? "udaje-ok" : "muted small"}">${d ? "✓ vyplněno" : "nevyplněno"} ${otevreny ? "▲" : "▼"}</span>
+      </button>
+      ${otevreny ? (d ? `<div class="udaje-detail">${radky}
+        <div class="udaje-akce">
+          <button type="button" class="btn btn-small" data-ud="kopie-vse" data-id="${escapeHtml(c.id)}">📋 Kopírovat vše</button>
+          ${isAdmin() ? `<a class="btn btn-small" href="#udaje/${encodeURIComponent(c.id)}">✏️ Upravit</a>` : ""}
+        </div>
+        ${d.zmeneno && d.zmeneno.toDate ? `<p class="muted small">Uloženo ${d.zmeneno.toDate().toLocaleString("cs-CZ")}${d.zmenil ? ` · ${escapeHtml(d.zmenil)}` : ""}</p>` : ""}
+      </div>` : `<div class="udaje-detail"><p class="muted small">Člen zatím údaje nevyplnil.</p>${isAdmin() ? `<a class="btn btn-small" href="#udaje/${encodeURIComponent(c.id)}">✏️ Vyplnit za člena</a>` : ""}</div>`) : ""}
+    </div>`;
+  }).join("") || `<p class="empty">Nikdo neodpovídá hledání.</p>`;
+}
+
+async function kopiruj(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.setAttribute("readonly", "");
+    t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+  toast("📋 Zkopírováno.");
+}
+
+function onUdajeSeznamClick(e) {
+  const el = e.target.closest("[data-ud]");
+  if (!el) return;
+  const id = el.dataset.id;
+  if (el.dataset.ud === "otevrit") {
+    udajeOtevreny = udajeOtevreny === id ? null : id;
+    renderUdajeClenu();
+    return;
+  }
+  const d = udajeClenu && udajeClenu[id];
+  if (!d) return;
+  if (el.dataset.ud === "kopie") kopiruj(udajeText(el.dataset.k, d[el.dataset.k]));
+  if (el.dataset.ud === "kopie-vse") kopiruj(udajeVsechnoText(udajeLide().find(c => c.id === id) || { jmeno: d.jmeno || "" }, d));
+}
+
+// ---------------------------------------------------------------------
 // Správa členů (jen admin)
 // ---------------------------------------------------------------------
 function isAdmin() {
@@ -2830,9 +3051,10 @@ async function onMemberAction(e) {
       await authMod.sendPasswordResetEmail(auth, m.email);
       toast(`Odkaz na nastavení hesla odeslán na ${m.email}. Ať se podívá i do Spamu.`, 5000);
     } else if (act === "remove" && e.type === "click") {
-      const text = m.pending ? `Zrušit pozvánku pro ${m.jmeno || m.email}?` : `Odebrat přístup do aplikace pro ${m.jmeno || m.email}?`;
+      const text = m.pending ? `Zrušit pozvánku pro ${m.jmeno || m.email}?` : `Odebrat přístup do aplikace pro ${m.jmeno || m.email}? Smažou se i jeho osobní údaje.`;
       if (!confirm(text)) return;
       if (inviteRef) await fsMod.deleteDoc(inviteRef).catch(() => {});
+      if (!m.pending) await fsMod.deleteDoc(fsMod.doc(db, "udaje", m.uid)).catch(() => {});
       if (!m.pending) await fsMod.deleteDoc(fsMod.doc(db, "users", m.uid));
       toast(m.pending ? "Pozvánka zrušena." : "Přístup odebrán.");
       await loadMembers();
@@ -3211,6 +3433,9 @@ function bindEvents() {
   $("#hotDen").addEventListener("click", onHotDenClick);
   $("#hotDen").addEventListener("change", onHotDenChange);
   $("#hotDen").addEventListener("submit", onHotFormSubmit);
+  $("#udajeForm").addEventListener("submit", onUdajeSubmit);
+  $("#udajeHledat").addEventListener("input", renderUdajeClenu);
+  $("#udajeSeznam").addEventListener("click", onUdajeSeznamClick);
   $("#hodinyRok").addEventListener("change", e => { hodinyRok = Number(e.target.value); prepHodiny(); });
   $("#hodinyMesic").addEventListener("change", e => { hodinyMesic = Number(e.target.value); renderHodiny(); });
   $("#btnHodinyCsv").addEventListener("click", exportHodinyCsv);

@@ -573,3 +573,21 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .mezery-usek { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 10px; background: rgba(198, 40, 40, .12); border: 1px solid rgba(198, 40, 40, .45); font-size: 1.1rem; }
 .mezery-usek b { font-size: 1.25rem; }
 .mezery-usek.is-pryc { opacity: .5; }
+
+/* ---------- Osobní údaje členů ---------- */
+.udaje-rpy { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-form .udaje-rp { flex-direction: row; align-items: center; gap: 4px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-weight: 600; cursor: pointer; }
+.udaje-rp input { margin: 0; }
+.udaje-velikosti { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.udaje-velikosti input, .udaje-velikosti select { width: 100%; min-width: 0; box-sizing: border-box; }
+.udaje-velikosti a { font-weight: 400; margin-left: 4px; }
+.udaje-hledat { width: 100%; margin-bottom: 8px; }
+.udaje-clen { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.udaje-hlava { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px; background: none; border: 0; color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.udaje-ok { color: #2e7d32; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.udaje-detail { padding: 0 16px 14px; border-top: 1px solid var(--line); }
+.udaje-radek { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "n b" "v b"; align-items: center; column-gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.udaje-radek > .muted { grid-area: n; }
+.udaje-hodnota { grid-area: v; font-weight: 600; word-break: break-word; user-select: text; }
+.udaje-radek > button, .udaje-radek > span:last-child { grid-area: b; }
+.udaje-akce { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 6px; }
