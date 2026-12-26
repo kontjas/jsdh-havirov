@@ -118,36 +118,60 @@ exports.oznameniPouzitiDP = onDocumentCreated("prodychani/{id}", async event => 
 // ---------------------------------------------------------------------
 // Každý den v 6:00: hotovost je obsazená, je-li zapsán aspoň jeden člověk
 // ---------------------------------------------------------------------
-const POZICE = { velitel: "velitel", strojnik: "strojník" };
 const tvar = (n, a, b, c) => (n === 1 ? a : n < 5 ? b : c);
+
+// úseky hodin [{od, do}] z hodin, ve kterých platí podmínka
+function useky(hodiny) {
+  const r = [];
+  hodiny.forEach(h => {
+    const posl = r[r.length - 1];
+    if (posl && posl.do === h) posl.do = h + 1;
+    else r.push({ od: h, do: h + 1 });
+  });
+  return r;
+}
+const usekyText = u => u.map(x => `${x.od}–${x.do}`).join(", ");
+
+// Hotovost se hlásí od 6:00 do půlnoci (dřívější hodiny už v 6:00 uplynuly).
+// Hodina je neobsazená, když v ní není zapsaný nikdo (CAS ani aktivní DA) a není POP.
+const RANNI_OD = 6;
 
 exports.ranniHotovost = onSchedule({ schedule: "0 6 * * *", timeZone: "Europe/Prague" }, async () => {
   const datum = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Prague" }).format(new Date());
-  const [zapisySnap, daSnap] = await Promise.all([
+  const [zapisySnap, daSnap, popSnap] = await Promise.all([
     db.collection("pohotovost").where("datum", "==", datum).get(),
-    db.collection("pohotovostDA").doc(datum).get()
+    db.collection("pohotovostDA").doc(datum).get(),
+    db.collection("pohotovostPop").doc(datum).get()
   ]);
   const daAktivni = daSnap.exists && daSnap.data().aktivni === true;
+  const bloky = (popSnap.exists && popSnap.data().bloky) || [];
   const zapisy = zapisySnap.docs.map(d => d.data()).filter(z => z.vuz === "cas" || daAktivni);
   const [, m, d] = datum.split("-").map(Number);
   const den = `${d}. ${m}.`;
 
+  const hodiny = [];
+  for (let h = RANNI_OD; h < 24; h++) hodiny.push(h);
+  const jePop = h => bloky.some(b => b.od <= h && h < b.do);
+  const obsazeno = h => jePop(h) || zapisy.some(z => z.od <= h && h < z.do);
+  const mezery = useky(hodiny.filter(h => !obsazeno(h)));
+  const kryto = useky(hodiny.filter(h => obsazeno(h)));
+  const hodinMezer = mezery.reduce((a, x) => a + x.do - x.od, 0);
+
   let title, body;
-  if (!zapisy.length) {
+  if (!kryto.length) {
     title = "🔴 Hotovost dnes NEOBSAZENA";
-    body = `Na ${den} se nikdo nezapsal.`;
+    body = `${den} není od ${RANNI_OD}:00 zapsaný nikdo. Klepněte a zapište se.`;
+  } else if (mezery.length) {
+    title = `🟠 Hotovost neobsazena ${usekyText(mezery)}`;
+    body = `${den}: chybí ${hodinMezer} h (${usekyText(mezery)}). Obsazeno ${usekyText(kryto)}. Klepněte pro detail.`;
   } else {
     const lide = new Set(zapisy.map(z => z.uid)).size;
-    const vozy = ["cas", "da"].filter(v => zapisy.some(z => z.vuz === v)).map(v => {
-      const z = zapisy.filter(x => x.vuz === v);
-      const chybi = Object.keys(POZICE).filter(p => !z.some(x => x.pozice === p)).map(p => POZICE[p]);
-      return `${v === "cas" ? "CAS 20" : "DA"}: ${z.length} ${tvar(z.length, "zápis", "zápisy", "zápisů")}${chybi.length ? ` (chybí ${chybi.join(" a ")})` : ""}`;
-    });
     title = "🟢 Hotovost dnes obsazena";
-    body = `${den} – ${lide} ${tvar(lide, "člověk", "lidé", "lidí")}. ${vozy.join(" · ")}`;
+    body = `${den} obsazeno ${RANNI_OD}–24 · ${lide} ${tvar(lide, "člověk", "lidé", "lidí")}.`;
   }
   const seznam = await tokeny();
-  await posli(seznam, { title, body, tag: `hotovost-${datum}`, renotify: "1", url: `./#pohotovost-den/${datum}` });
+  const url = mezery.length ? `./#pohotovost-den/${datum}/mezery` : `./#pohotovost-den/${datum}`;
+  await posli(seznam, { title, body, tag: `hotovost-${datum}`, renotify: "1", url });
   console.log(`Ranní hotovost ${datum}: ${title} → ${seznam.length} zařízení`);
 });
 
