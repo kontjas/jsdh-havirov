@@ -572,3 +572,13 @@ mark { background: var(--hl); color: inherit; border-radius: 3px; padding: 0 1px
 .udalost-podtyp { font-size: 14px; opacity: .85; }
 .udalost-popis { margin: 8px 0 0; font-size: 16px; line-height: 1.4; }
 @keyframes udalost-blik { 50% { border-color: #fff; } }
+
+/* Vyskakovací okno: neobsazené hodiny hotovosti */
+.mezery-dlg { border: 0; border-radius: 16px; padding: 20px; width: min(360px, calc(100vw - 32px)); background: var(--card, #fff); color: var(--text); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.mezery-dlg::backdrop { background: rgba(0,0,0,.55); }
+.mezery-dlg h3 { margin: 0 0 12px; color: #c62828; font-size: 1.15rem; }
+.mezery-dlg .btn { width: 100%; margin-top: 14px; }
+.mezery-seznam { display: flex; flex-direction: column; gap: 8px; }
+.mezery-usek { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 10px; background: rgba(198, 40, 40, .12); border: 1px solid rgba(198, 40, 40, .45); font-size: 1.1rem; }
+.mezery-usek b { font-size: 1.25rem; }
+.mezery-usek.is-pryc { opacity: .5; }

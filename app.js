@@ -2099,7 +2099,7 @@ function renderHotMesic() {
     Array.from({ length: pocet }, (_, i) => {
       const d = new Date(prvni.getFullYear(), prvni.getMonth(), i + 1);
       const datum = dStr(d);
-      const ja = zapisyDne(datum).some(x => x.uid === state.user.uid);
+      const ja = zapisyDne(datum).some(x => x.uid === mojeUid());
       const vik = d.getDay() === 0 || d.getDay() === 6;
       return `
       <a class="hot-mden${datum === dnesS ? " is-dnes" : ""}${vik ? " is-vikend" : ""}" href="#pohotovost-den/${datum}">
@@ -2134,7 +2134,7 @@ function osaHtml(datum, v) {
         html += `<button type="button" class="hot-bar is-pop" style="grid-column:span ${e - h}" data-hot-act="pop-detail" data-i="${k.slice(3)}">POP</button>`;
       } else {
         const x = z.find(x => "z" + x.id === k);
-        const moje = x.uid === state.user.uid;
+        const moje = x.uid === mojeUid();
         html += `<button type="button" class="hot-bar${moje ? " is-moje" : ""}" style="grid-column:span ${e - h}" data-hot-act="zapis" data-id="${escapeHtml(x.id)}" title="${escapeHtml(x.jmeno)} ${casText(x)}">${escapeHtml(moje ? "Vy" : prijmeni(x.jmeno))}</button>`;
       }
       h = e;
@@ -2146,6 +2146,37 @@ function osaHtml(datum, v) {
   return `<div class="hot-osa">${tick}${radky}${stav}</div>`;
 }
 
+// neobsazené úseky dne: nikdo v CAS ani v aktivním DA a není POP
+function mezeryDne(datum, odHod = 0) {
+  const z = zapisyDne(datum).filter(x => x.vuz === "cas" || hotDA[datum]);
+  const r = [];
+  for (let h = odHod; h < 24; h++) {
+    if (popV(hotPop[datum], h) || z.some(x => x.od <= h && h < x.do)) continue;
+    const posl = r[r.length - 1];
+    if (posl && posl.do === h) posl.do = h + 1;
+    else r.push({ od: h, do: h + 1 });
+  }
+  return r;
+}
+
+// po klepnutí na ranní oznámení (#pohotovost-den/DATUM/mezery) hned ukázat chybějící hodiny
+function ukazMezery(datum) {
+  history.replaceState(null, "", `#pohotovost-den/${datum}`);
+  const dlg = $("#mezeryDlg");
+  if (!dlg || dlg.open) return;
+  const d = dZ(datum);
+  const mez = mezeryDne(datum, 6); // stejně jako ranní oznámení: od 6:00 do půlnoci
+  const ted = Date.now();
+  const konec = h => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime();
+  const celkem = mez.reduce((a, x) => a + x.do - x.od, 0);
+  $("#mezeryNadpis").textContent = mez.length ? `🚨 Hotovost ${d.getDate()}. ${d.getMonth() + 1}. neobsazena` : `🟢 Hotovost ${d.getDate()}. ${d.getMonth() + 1}. je obsazena`;
+  $("#mezeryObsah").innerHTML = mez.length
+    ? `<p class="muted small">Od 6:00 do půlnoci není nikdo zapsaný v těchto hodinách (celkem ${celkem} h):</p>
+       <div class="mezery-seznam">${mez.map(x => `<div class="mezery-usek${konec(x.do) <= ted ? " is-pryc" : ""}"><b>${x.od}:00 – ${x.do}:00</b><span>${x.do - x.od} h${konec(x.do) <= ted ? " · uplynulo" : ""}</span></div>`).join("")}</div>`
+    : `<p class="muted">Mezitím se všechny hodiny zaplnily.</p>`;
+  dlg.showModal();
+}
+
 function renderHotDen() {
   const box = $("#hotDen");
   if (!box) return;
@@ -2153,6 +2184,7 @@ function renderHotDen() {
   const d = dZ(datum);
   setTitle(`${DNY_PLNE[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}.`.replace(/^./, c => c.toUpperCase()));
   if (!hotNacteno) { box.innerHTML = `<div class="center-box"><div class="spinner"></div></div>`; return; }
+  if (location.hash.split("/")[2] === "mezery") setTimeout(() => ukazMezery(datum), 0);
   const u = ucet();
   const ridi = canRidit();
   const otevreny = denOtevreny(datum);
@@ -2202,7 +2234,7 @@ function hotPanelHtml(datum, ridi, otevreny) {
   if (v.typ === "zapis") {
     const z = hotZapisy.find(x => x.id === v.id);
     if (!z) return "";
-    const moje = z.uid === state.user.uid;
+    const moje = z.uid === mojeUid();
     const smaze = ridi || (moje && otevreny);
     return `
       <div class="text-card hot-panel">
@@ -2319,7 +2351,7 @@ async function onHotDenClick(e) {
     if (act === "smazat") {
       const z = hotZapisy.find(x => x.id === el.dataset.id);
       if (!z) return;
-      const kdo = z.uid === state.user.uid ? "Odepsat se" : `Odebrat ${z.jmeno}`;
+      const kdo = z.uid === mojeUid() ? "Odepsat se" : `Odebrat ${z.jmeno}`;
       if (!confirm(`${kdo} z pohotovosti (${vozNazev(z.vuz)}, ${pozNazev(z.pozice)}, ${casText(z)})?`)) { el.disabled = false; return; }
       await withTimeout(fsMod.deleteDoc(fsMod.doc(db, "pohotovost", z.id)), 15000);
       hotVyber = null;
@@ -2442,7 +2474,7 @@ async function nactiHodiny() {
   const col = fsMod.collection(db, "pohotovost");
   const q = canRidit()
     ? fsMod.query(col, fsMod.where("datum", ">=", `${hodinyRok}-01-01`), fsMod.where("datum", "<=", `${hodinyRok}-12-31`))
-    : fsMod.query(col, fsMod.where("uid", "==", state.user.uid));
+    : fsMod.query(col, fsMod.where("uid", "==", mojeUid()));
   const [snap, popSnap] = await Promise.all([
     withTimeout(fsMod.getDocs(q), 15000),
     withTimeout(fsMod.getDocs(fsMod.collection(db, "pohotovostPop")), 15000)
@@ -2490,7 +2522,7 @@ function souhrn(zapisy) {
 
 function renderHodiny() {
   if (!hodinyData) return;
-  const moje = hodinyData.zapisy.filter(z => z.uid === state.user.uid);
+  const moje = hodinyData.zapisy.filter(z => z.uid === mojeUid());
   const s = souhrn(moje);
   const ted = Date.now();
   const brzy = moje.filter(z => dZ(z.datum).getTime() + z.do * 3600000 > ted)
@@ -2569,6 +2601,9 @@ function ucet() {
   return state.user && nahled ? { ...state.user, ...nahled } : state.user;
 }
 
+// uid, za koho se aplikace právě dívá (v náhledu prohlížený člen)
+function mojeUid() { const u = ucet(); return u ? u.uid : null; }
+
 function blokNahled() {
   if (!nahled) return false;
   toast("V náhledu nelze nic ukládat. Ukončete náhled nahoře.", 3500);
@@ -2576,7 +2611,7 @@ function blokNahled() {
 }
 
 function startNahled(m) {
-  nahled = { jmeno: m.jmeno || m.email || "", role: m.role === "admin" ? "admin" : "member", funkce: funkceOf(m) };
+  nahled = { uid: m.uid, jmeno: m.jmeno || m.email || "", role: m.role === "admin" ? "admin" : "member", funkce: funkceOf(m) };
   const f = funkceNazvy(nahled.funkce);
   $("#nahledText").textContent = `👁 Náhled jako ${nahled.jmeno}${f.length ? " · " + f.join(", ") : " · bez funkce"}`;
   $("#nahledBar").hidden = false;
